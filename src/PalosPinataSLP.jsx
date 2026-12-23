@@ -83,6 +83,23 @@ const writeLocal = (key, value) => {
   }
 };
 
+// Comprime una imagen a base64 ligero para poder guardarla en Firestore sin exceder el límite de 1MB
+const compressImage = (dataUrl, maxWidth = 520, quality = 0.72) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxWidth / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+
 // --- CONSTANTES Y DATOS INICIALES ---
 const WHATSAPP_NUMBER = '524443071580';
 const DEFAULT_ADMIN_PIN = '1234';
@@ -364,6 +381,7 @@ export default function App() {
     const inventoryRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'inventory');
     const scheduleRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'schedule');
     const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
+    const imagesRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'images');
     const ordersColRef = collection(db, 'artifacts', appId, 'public', 'data', 'orders');
 
     const unsubInv = onSnapshot(
@@ -422,6 +440,21 @@ export default function App() {
       (err) => console.error('Error configuración:', err)
     );
 
+    const unsubImages = onSnapshot(
+      imagesRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data.productImages) setProductImages(data.productImages);
+          if (data.productImages2) setProductImages2(data.productImages2);
+          if (data.customSampleImage !== undefined) {
+            setCustomSampleImage(data.customSampleImage);
+          }
+        }
+      },
+      (err) => console.error('Error imágenes:', err)
+    );
+
     const unsubOrders = onSnapshot(
       ordersColRef,
       (snap) => {
@@ -436,6 +469,7 @@ export default function App() {
       unsubInv();
       unsubSched();
       unsubSettings();
+      unsubImages();
       unsubOrders();
     };
   }, [user]);
@@ -808,11 +842,21 @@ export default function App() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = (event) => {
-      const next = { ...productImages, [modelId]: event.target.result };
-      setProductImages(next);
-      writeLocal(STORAGE_KEYS.productImages, next);
-      showToast('Foto real 1 guardada.');
+    reader.onload = async (event) => {
+      try {
+        const compressed = await compressImage(event.target.result);
+        const next = { ...productImages, [modelId]: compressed };
+        setProductImages(next);
+        writeLocal(STORAGE_KEYS.productImages, next);
+        if (db && user?.uid !== 'local-user') {
+          const imagesRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'images');
+          await setDoc(imagesRef, { productImages: next }, { merge: true });
+        }
+        showToast('Foto real 1 guardada en la nube.');
+      } catch (err) {
+        console.error(err);
+        showToast('Error al guardar foto 1.', 'error');
+      }
     };
     reader.readAsDataURL(file);
   };
@@ -824,11 +868,21 @@ export default function App() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = (event) => {
-      const next = { ...productImages2, [modelId]: event.target.result };
-      setProductImages2(next);
-      writeLocal(STORAGE_KEYS.productImages2, next);
-      showToast('Foto real 2 guardada.');
+    reader.onload = async (event) => {
+      try {
+        const compressed = await compressImage(event.target.result);
+        const next = { ...productImages2, [modelId]: compressed };
+        setProductImages2(next);
+        writeLocal(STORAGE_KEYS.productImages2, next);
+        if (db && user?.uid !== 'local-user') {
+          const imagesRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'images');
+          await setDoc(imagesRef, { productImages2: next }, { merge: true });
+        }
+        showToast('Foto real 2 guardada en la nube.');
+      } catch (err) {
+        console.error(err);
+        showToast('Error al guardar foto 2.', 'error');
+      }
     };
     reader.readAsDataURL(file);
   };
@@ -840,10 +894,20 @@ export default function App() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = (event) => {
-      setCustomSampleImage(event.target.result);
-      writeLocal(STORAGE_KEYS.customSampleImage, event.target.result);
-      showToast('Foto de muestra personalizada guardada.');
+    reader.onload = async (event) => {
+      try {
+        const compressed = await compressImage(event.target.result);
+        setCustomSampleImage(compressed);
+        writeLocal(STORAGE_KEYS.customSampleImage, compressed);
+        if (db && user?.uid !== 'local-user') {
+          const imagesRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'images');
+          await setDoc(imagesRef, { customSampleImage: compressed }, { merge: true });
+        }
+        showToast('Foto de muestra guardada en la nube.');
+      } catch (err) {
+        console.error(err);
+        showToast('Error al guardar foto de muestra.', 'error');
+      }
     };
     reader.readAsDataURL(file);
   };
