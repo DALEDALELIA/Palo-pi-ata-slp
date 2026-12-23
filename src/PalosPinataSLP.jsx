@@ -318,6 +318,7 @@ export default function App() {
   const [pinError, setPinError] = useState('');
   const [newPinInput, setNewPinInput] = useState('');
   const [confirmCancelOrder, setConfirmCancelOrder] = useState(null);
+  const [lightboxImage, setLightboxImage] = useState(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -1060,6 +1061,28 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
+      {lightboxImage && (
+        <div
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 cursor-zoom-out"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/90 text-slate-900 font-extrabold text-lg flex items-center justify-center shadow-lg hover:bg-white"
+            aria-label="Cerrar imagen"
+          >
+            ✕
+          </button>
+          <img
+            src={lightboxImage.src}
+            alt={lightboxImage.alt}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[95vw] object-contain rounded-2xl shadow-2xl bg-white p-2 cursor-default"
+          />
+        </div>
+      )}
+
       {toast && (
         <div
           className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold flex items-center gap-2 transition-all ${
@@ -1280,18 +1303,32 @@ export default function App() {
                                 <img
                                   src={productImages[model.id]}
                                   alt={`${model.name} - Foto 1`}
-                                  className={`h-full object-contain ${
+                                  onClick={() =>
+                                    setLightboxImage({
+                                      src: productImages[model.id],
+                                      alt: `${model.name} - Foto 1`,
+                                    })
+                                  }
+                                  className={`h-full object-contain cursor-zoom-in transition hover:scale-[1.03] ${
                                     productImages2[model.id] ? 'w-1/2' : 'w-full'
                                   }`}
+                                  title="Toca para ver en grande"
                                 />
                               )}
                               {productImages2[model.id] && (
                                 <img
                                   src={productImages2[model.id]}
                                   alt={`${model.name} - Foto 2`}
-                                  className={`h-full object-contain ${
+                                  onClick={() =>
+                                    setLightboxImage({
+                                      src: productImages2[model.id],
+                                      alt: `${model.name} - Foto 2`,
+                                    })
+                                  }
+                                  className={`h-full object-contain cursor-zoom-in transition hover:scale-[1.03] ${
                                     productImages[model.id] ? 'w-1/2' : 'w-full'
                                   }`}
+                                  title="Toca para ver en grande"
                                 />
                               )}
                             </div>
@@ -1398,12 +1435,18 @@ export default function App() {
                 {customSampleImage && (
                   <div className="w-full mt-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-sm text-center space-y-2">
                     <span className="text-[11px] font-bold uppercase text-slate-500">
-                      Ejemplo de producto real terminado
+                      Ejemplo de producto real terminado (toca para ampliar)
                     </span>
                     <img
                       src={customSampleImage}
                       alt="Ejemplo real de palo personalizado"
-                      className="h-56 mx-auto object-contain rounded-xl"
+                      onClick={() =>
+                        setLightboxImage({
+                          src: customSampleImage,
+                          alt: 'Ejemplo real de palo personalizado',
+                        })
+                      }
+                      className="h-56 mx-auto object-contain rounded-xl cursor-zoom-in transition hover:scale-[1.03]"
                     />
                   </div>
                 )}
