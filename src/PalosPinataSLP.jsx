@@ -62,6 +62,7 @@ const STORAGE_KEYS = {
   prices: `palos_pinata_prices_${appId}`,
   orders: `palos_pinata_orders_${appId}`,
   productImages: `palos_pinata_images_${appId}`,
+  productImages2: `palos_pinata_images2_${appId}`,
   customSampleImage: `palos_pinata_custom_sample_${appId}`,
 };
 
@@ -265,6 +266,7 @@ export default function App() {
   const [prices, setPrices] = useState(DEFAULT_PRICES);
   const [priceDraft, setPriceDraft] = useState(DEFAULT_PRICES);
   const [productImages, setProductImages] = useState({});
+  const [productImages2, setProductImages2] = useState({});
   const [customSampleImage, setCustomSampleImage] = useState(null);
   const [schedule, setSchedule] = useState(buildDefaultSchedule);
   const [adminPin, setAdminPin] = useState(DEFAULT_ADMIN_PIN);
@@ -350,6 +352,7 @@ export default function App() {
       setPrices(localPrices);
       setPriceDraft(localPrices);
       setProductImages(readLocal(STORAGE_KEYS.productImages, {}));
+      setProductImages2(readLocal(STORAGE_KEYS.productImages2, {}));
       setCustomSampleImage(readLocal(STORAGE_KEYS.customSampleImage, null));
       setSchedule(readLocal(STORAGE_KEYS.schedule, buildDefaultSchedule()));
       setAdminPin(readLocal(STORAGE_KEYS.pin, DEFAULT_ADMIN_PIN));
@@ -809,7 +812,23 @@ export default function App() {
       const next = { ...productImages, [modelId]: event.target.result };
       setProductImages(next);
       writeLocal(STORAGE_KEYS.productImages, next);
-      showToast('Foto real guardada.');
+      showToast('Foto real 1 guardada.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadProductPhoto2 = (modelId, e) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('Selecciona una imagen válida.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const next = { ...productImages2, [modelId]: event.target.result };
+      setProductImages2(next);
+      writeLocal(STORAGE_KEYS.productImages2, next);
+      showToast('Foto real 2 guardada.');
     };
     reader.readAsDataURL(file);
   };
@@ -1179,56 +1198,70 @@ export default function App() {
                     return (
                       <div
                         key={model.id}
-                        className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col"
+                        className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between p-4 gap-3"
                       >
-                        <div className="bg-slate-50 pt-4 pb-2 relative flex items-center justify-center border-b border-slate-100">
+                        <div className="relative bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center min-h-[260px]">
                           <span
-                            className={`absolute top-3 right-3 px-2.5 py-1 rounded-full text-xs font-extrabold ${
+                            className={`absolute top-2 right-2 px-2.5 py-1 rounded-full text-[11px] font-bold ${
                               isOutOfStock
-                                ? 'bg-red-100 text-red-700 border border-red-200'
-                                : stock <= 2
-                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                                : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-emerald-100 text-emerald-700'
                             }`}
                           >
                             {isOutOfStock ? 'Agotado' : `${stock} disp.`}
                           </span>
-                          {productImages[model.id] ? (
-                            <img
-                              src={productImages[model.id]}
-                              alt={model.name}
-                              className="h-64 w-auto object-contain py-2"
-                            />
+                          {productImages[model.id] || productImages2[model.id] ? (
+                            <div className="flex items-center justify-center gap-2 h-64 w-full px-3 py-2">
+                              {productImages[model.id] && (
+                                <img
+                                  src={productImages[model.id]}
+                                  alt={`${model.name} - Foto 1`}
+                                  className={`h-full object-contain ${
+                                    productImages2[model.id] ? 'w-1/2' : 'w-full'
+                                  }`}
+                                />
+                              )}
+                              {productImages2[model.id] && (
+                                <img
+                                  src={productImages2[model.id]}
+                                  alt={`${model.name} - Foto 2`}
+                                  className={`h-full object-contain ${
+                                    productImages[model.id] ? 'w-1/2' : 'w-full'
+                                  }`}
+                                />
+                              )}
+                            </div>
                           ) : (
                             <StockStickPreview model={model} />
                           )}
                         </div>
-                        <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                          <div>
-                            <h4 className="font-extrabold text-base text-slate-900">
-                              {model.name}
-                            </h4>
-                            <p className="text-xs text-slate-500 mt-1">
-                              {model.description}
-                            </p>
-                          </div>
-                          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                            <span className="text-lg font-extrabold text-slate-900">
-                              ${prices.stock} <span className="text-xs font-semibold text-slate-500">MXN</span>
+                        <div className="space-y-1">
+                          <h4 className="font-extrabold text-base text-slate-900">
+                            {model.name}
+                          </h4>
+                          <p className="text-xs text-slate-500 leading-relaxed">
+                            {model.description}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                          <span className="text-lg font-extrabold text-slate-900">
+                            ${prices.stock}{' '}
+                            <span className="text-xs font-semibold text-slate-500">
+                              MXN
                             </span>
-                            <button
-                              type="button"
-                              disabled={isOutOfStock}
-                              onClick={() => addStockItemToCart(model)}
-                              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
-                                isOutOfStock
-                                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                                  : 'bg-pink-600 text-white hover:bg-pink-700'
-                              }`}
-                            >
-                              {isOutOfStock ? 'Agotado' : 'Agregar'}
-                            </button>
-                          </div>
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isOutOfStock}
+                            onClick={() => addStockItemToCart(model)}
+                            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                              isOutOfStock
+                                ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                                : 'bg-pink-600 text-white hover:bg-pink-700'
+                            }`}
+                          >
+                            {isOutOfStock ? 'Agotado' : 'Agregar'}
+                          </button>
                         </div>
                       </div>
                     );
@@ -2056,7 +2089,7 @@ export default function App() {
                                 min="0"
                                 value={qty}
                                 onChange={(e) => handleUpdateStock(model.id, e.target.value)}
-                                className="w-14 text-center py-1 rounded-lg border border-slate-300 text-sm font-bold bg-white"
+                                className="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center text-sm font-bold bg-white"
                               />
                               <button
                                 type="button"
@@ -2067,16 +2100,28 @@ export default function App() {
                               </button>
                             </div>
                           </div>
-                          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer">
-                            <Upload className="w-3.5 h-3.5" />
-                            {productImages[model.id] ? 'Cambiar foto real' : 'Subir foto real'}
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => handleUploadProductPhoto(model.id, e)}
-                              className="hidden"
-                            />
-                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer">
+                              <Upload className="w-3.5 h-3.5" />
+                              {productImages[model.id] ? 'Cambiar foto 1' : 'Subir foto 1'}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => handleUploadProductPhoto(model.id, e)}
+                                className="hidden"
+                              />
+                            </label>
+                            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer">
+                              <Upload className="w-3.5 h-3.5" />
+                              {productImages2[model.id] ? 'Cambiar foto 2' : 'Subir foto 2'}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => handleUploadProductPhoto2(model.id, e)}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
                         </div>
                       );
                     })}
