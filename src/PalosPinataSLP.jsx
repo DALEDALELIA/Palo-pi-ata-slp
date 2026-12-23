@@ -204,6 +204,61 @@ const formatHourLabel = (slot) => {
   return map[slot] || slot;
 };
 
+const toIsoDateLocal = (date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const getDayNameFromIsoDate = (isoDate) => {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  return dayNames[dt.getDay()] || '';
+};
+
+const formatDateEs = (isoDate) => {
+  if (!isoDate) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  return dt.toLocaleDateString('es-MX', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+};
+
+const getFirstAvailableDateIso = (scheduleObj, bookedSlotsMap = {}) => {
+  const now = new Date();
+  const todayIso = toIsoDateLocal(now);
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+  for (let offset = 0; offset < 45; offset++) {
+    const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const iso = toIsoDateLocal(dt);
+    const dayName = getDayNameFromIsoDate(iso);
+    const dayCfg = scheduleObj?.days?.[dayName];
+    if (!dayCfg || !dayCfg.enabled) continue;
+
+    const hasOpenSlot = ALL_SLOTS.some((slot) => {
+      if (!dayCfg.slots?.[slot]) return false;
+      if (iso === todayIso) {
+        const [hh, mm] = slot.split(':').map(Number);
+        if (hh * 60 + (mm || 0) <= currentMinutes) return false;
+      }
+      const bookedSet = bookedSlotsMap[iso];
+      if (bookedSet && bookedSet.has(slot)) return false;
+      return true;
+    });
+
+    if (hasOpenSlot) return iso;
+  }
+  return todayIso;
+};
+
 // --- COMPONENTE VISUAL: FLECOS METÁLICOS ---
 const TinselTop = ({ colors }) => (
   <div className="relative h-14 w-12 flex items-end justify-center overflow-visible pointer-events-none select-none">
@@ -306,6 +361,7 @@ export default function App() {
   const [selectedStore, setSelectedStore] = useState(SLP_STORES[0]);
   const [customStoreText, setCustomStoreText] = useState('');
   const [addressText, setAddressText] = useState('');
+  const [selectedDate, setSelectedDate] = useState(() => toIsoDateLocal(new Date()));
   const [selectedDay, setSelectedDay] = useState('Lunes');
   const [selectedSlot, setSelectedSlot] = useState('');
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
@@ -509,6 +565,25 @@ export default function App() {
 
   const grandTotal = subtotal + deliveryFee;
 
+  // Mapa de horarios ya apartados por pedidos activos (fecha -> Set(slots))
+  const bookedSlotsByDate = useMemo(() => {
+    const map = {};
+    orders.forEach((order) => {
+      if (order.status === 'cancelado') return;
+      if (!order.deliveryDate || !order.slot) return;
+      if (!map[order.deliveryDate]) map[order.deliveryDate] = new Set();
+      map[order.deliveryDate].add(order.slot);
+    });
+    return map;
+  }, [orders]);
+
+  const todayIso = toIsoDateLocal(new Date());
+  const maxDateIso = useMemo(() => {
+    const now = new Date();
+    const maxDt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 45);
+    return toIsoDateLocal(maxDt);
+  }, []);
+
   const availableDays = useMemo(() => {
     return DAYS_OF_WEEK.filter((day) => {
       const dayConfig = schedule?.days?.[day];
@@ -518,26 +593,61 @@ export default function App() {
   }, [schedule]);
 
   useEffect(() => {
-    if (availableDays.length > 0 && !availableDays.includes(selectedDay)) {
-      setSelectedDay(availableDays[0]);
-      setSelectedSlot('');
+    if (!selectedDate) {
+      setSelectedDate(getFirstAvailableDateIso(schedule, bookedSlotsByDate));
+      return;
     }
-  }, [availableDays, selectedDay]);
+    const dayName = getDayNameFromIsoDate(selectedDate);
+    if (dayName) {
+      setSelectedDay(dayName);
+    }
+  }, [selectedDate, schedule, bookedSlotsByDate]);
+
+  const handleDateChange = (nextIso) => {
+    if (!nextIso) return;
+    if (nextIso < todayIso) {
+      showToast('No puedes seleccionar fechas anteriores a hoy.', 'error');
+      return;
+    }
+    const dayName = getDayNameFromIsoDate(nextIso);
+    if (dayName === 'Domingo' || !schedule?.days?.[dayName]?.enabled) {
+      showToast('Ese día no tiene entregas disponibles. Elige otro día.', 'error');
+      return;
+    }
+    setSelectedDate(nextIso);
+    setSelectedDay(dayName);
+    setSelectedSlot('');
+  };
 
   const activeDaySlots = useMemo(() => {
-    const dayConfig = schedule?.days?.[selectedDay];
+    const dayName = getDayNameFromIsoDate(selectedDate) || selectedDay;
+    const dayConfig = schedule?.days?.[dayName];
     if (!dayConfig || !dayConfig.enabled) return { morning: [], afternoon: [] };
-    return {
-      morning: MORNING_SLOTS.filter((s) => dayConfig.slots?.[s]),
-      afternoon: AFTERNOON_SLOTS.filter((s) => dayConfig.slots?.[s]),
+
+    const now = new Date();
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const bookedSet = bookedSlotsByDate[selectedDate] || new Set();
+
+    const isSlotSelectable = (slot) => {
+      if (!dayConfig.slots?.[slot]) return false;
+      if (bookedSet.has(slot)) return false;
+      if (selectedDate === todayIso) {
+        const [hh, mm] = slot.split(':').map(Number);
+        if (hh * 60 + (mm || 0) <= currentMinutes) return false;
+      }
+      return true;
     };
-  }, [schedule, selectedDay]);
+
+    return {
+      morning: MORNING_SLOTS.filter(isSlotSelectable),
+      afternoon: AFTERNOON_SLOTS.filter(isSlotSelectable),
+    };
+  }, [schedule, selectedDate, selectedDay, bookedSlotsByDate, todayIso]);
 
   const handleImageUpload = (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      showToast('Por favor selecciona un archivo de imagen válido.', 'error');
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('Selecciona una imagen válida.', 'error');
       return;
     }
     const reader = new FileReader();
@@ -560,29 +670,26 @@ export default function App() {
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-    showToast('Imagen eliminada. Puedes subir otro diseño.');
+    showToast('Imagen eliminada del diseño.');
   };
 
   const addStockItemToCart = (model) => {
-    const currentStock = Number(inventory[model.id] ?? 0);
-    const inCart = cart.find((i) => i.type === 'stock' && i.modelId === model.id);
-    const qtyInCart = inCart ? inCart.quantity : 0;
-
-    if (currentStock <= 0) {
+    const available = Number(inventory[model.id] ?? 0);
+    if (available <= 0) {
       showToast('Este modelo está agotado.', 'error');
       return;
     }
-    if (qtyInCart + 1 > currentStock) {
-      showToast(`Solo quedan ${currentStock} piezas de ${model.name}.`, 'error');
-      return;
-    }
-
-    if (inCart) {
+    const existing = cart.find((item) => item.cartId === `stock-${model.id}`);
+    if (existing) {
+      if (existing.quantity + 1 > available) {
+        showToast(`Solo quedan ${available} piezas disponibles.`, 'error');
+        return;
+      }
       setCart((prev) =>
-        prev.map((i) =>
-          i.cartId === inCart.cartId
-            ? { ...i, quantity: i.quantity + 1, price: Number(prices.stock) }
-            : i
+        prev.map((item) =>
+          item.cartId === `stock-${model.id}`
+            ? { ...item, quantity: item.quantity + 1 }
+            : item
         )
       );
     } else {
@@ -662,7 +769,11 @@ export default function App() {
     if (order.deliveryType === 'domicilio') {
       lines.push(`*Entrega:* Envío a domicilio SLP (+ $${order.deliveryFee} MXN)`);
       lines.push(`*Dirección/Ref:* ${order.address || 'La envío en el siguiente mensaje'}`);
-      lines.push(`*Día y hora:* ${order.day} a las ${formatHourLabel(order.slot)}`);
+      lines.push(
+        `*Fecha y hora:* ${
+          order.deliveryDate ? formatDateEs(order.deliveryDate) : order.day
+        } a las ${formatHourLabel(order.slot)}`
+      );
     } else if (order.deliveryType === 'republica') {
       const envLabel =
         order.deliveryFee === 0 ? 'GRATIS (Mayoreo 5+ piezas)' : `+ $${order.deliveryFee} MXN`;
@@ -671,7 +782,11 @@ export default function App() {
     } else {
       lines.push('*Entrega:* Tienda comercial en SLP (Sin costo extra)');
       lines.push(`*Punto:* ${order.store}`);
-      lines.push(`*Día y hora:* ${order.day} a las ${formatHourLabel(order.slot)}`);
+      lines.push(
+        `*Fecha y hora:* ${
+          order.deliveryDate ? formatDateEs(order.deliveryDate) : order.day
+        } a las ${formatHourLabel(order.slot)}`
+      );
     }
     lines.push(`*TOTAL A PAGAR:* $${order.total} MXN`);
     if (order.hasCustom) {
@@ -696,24 +811,25 @@ export default function App() {
       showToast('Conectando con el servidor, intenta en un segundo.', 'error');
       return;
     }
-    if (cart.length === 0) {
-      showToast('Tu carrito está vacío.', 'error');
+    if (deliveryType !== 'republica' && (!selectedDate || !selectedSlot)) {
+      showToast('Selecciona una fecha, día y horario disponible.', 'error');
       return;
     }
-    if (!customerName.trim()) {
-      showToast('Por favor escribe tu nombre.', 'error');
+    if (deliveryType !== 'republica' && selectedDate < todayIso) {
+      showToast('No puedes agendar en una fecha anterior a hoy.', 'error');
       return;
     }
-    if (deliveryType === 'republica' && hasCustomInCart) {
-      showToast(
-        'El envío al interior de la República solo aplica para modelos en existencia (no personalizados).',
-        'error'
-      );
-      return;
-    }
-    if (deliveryType !== 'republica' && (!selectedDay || !selectedSlot)) {
-      showToast('Selecciona un día y horario disponible.', 'error');
-      return;
+    if (deliveryType !== 'republica') {
+      const dayName = getDayNameFromIsoDate(selectedDate);
+      const isOpen = schedule?.days?.[dayName]?.enabled && schedule?.days?.[dayName]?.slots?.[selectedSlot];
+      const isBooked = bookedSlotsByDate[selectedDate]?.has(selectedSlot);
+      const now = new Date();
+      const [hh, mm] = selectedSlot.split(':').map(Number);
+      const isPastToday = selectedDate === todayIso && hh * 60 + (mm || 0) <= now.getHours() * 60 + now.getMinutes();
+      if (!isOpen || isBooked || isPastToday) {
+        showToast('Ese horario ya no está disponible. Elige otro.', 'error');
+        return;
+      }
     }
 
     for (const item of cart) {
@@ -757,7 +873,8 @@ export default function App() {
           deliveryType === 'domicilio' || deliveryType === 'republica'
             ? addressText.trim()
             : '',
-        day: deliveryType === 'republica' ? 'Envío por paquetería' : selectedDay,
+        deliveryDate: deliveryType === 'republica' ? '' : selectedDate,
+        day: deliveryType === 'republica' ? 'Envío por paquetería' : getDayNameFromIsoDate(selectedDate),
         slot: deliveryType === 'republica' ? '' : selectedSlot,
         hasCustom: hasCustomInCart,
         status: 'activo',
@@ -1653,43 +1770,37 @@ export default function App() {
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-5">
             <div>
               <h2 className="text-2xl font-extrabold text-slate-900">
-                Horarios de Entrega (Semana Actual)
+                Horarios de Entrega (Calendario)
               </h2>
               <p className="text-sm text-slate-500 mt-1">
-                Lunes a Sábado • Mañana (9:00 AM a 1:00 PM) y Tarde (5:00 PM a 7:00 PM). Elige tu día y hora.
+                Lunes a Sábado • Mañana (9:00 AM a 1:00 PM) y Tarde (5:00 PM a 7:00 PM). Las fechas pasadas, horas ya transcurridas y horarios apartados se bloquean automáticamente.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {DAYS_OF_WEEK.map((day) => {
-                const enabled = schedule?.days?.[day]?.enabled;
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    disabled={!enabled}
-                    onClick={() => {
-                      setSelectedDay(day);
-                      setSelectedSlot('');
-                    }}
-                    className={`px-4 py-2 rounded-xl text-sm font-bold border transition ${
-                      !enabled
-                        ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed line-through'
-                        : selectedDay === day
-                        ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {day}
-                  </button>
-                );
-              })}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <label className="text-sm font-bold text-slate-800">
+                Elige fecha (Día / Mes / Año):
+              </label>
+              <input
+                type="date"
+                min={todayIso}
+                max={maxDateIso}
+                value={selectedDate}
+                onChange={(e) => handleDateChange(e.target.value)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-white"
+              />
+              <span className="text-xs font-semibold text-slate-600 capitalize">
+                {formatDateEs(selectedDate)}
+              </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                 <p className="text-xs font-extrabold uppercase text-slate-500">Turno Matutino</p>
                 <div className="flex flex-wrap gap-2">
                   {MORNING_SLOTS.map((slot) => {
-                    const isOpen = schedule?.days?.[selectedDay]?.enabled && schedule?.days?.[selectedDay]?.slots?.[slot];
+                    const dayName = getDayNameFromIsoDate(selectedDate);
+                    const isOpen = activeDaySlots.morning.includes(slot);
+                    const isBooked = bookedSlotsByDate[selectedDate]?.has(slot);
+                    const enabledByAdmin = schedule?.days?.[dayName]?.enabled && schedule?.days?.[dayName]?.slots?.[slot];
                     return (
                       <button
                         key={slot}
@@ -1704,7 +1815,7 @@ export default function App() {
                             : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-500'
                         }`}
                       >
-                        {formatHourLabel(slot)}
+                        {formatHourLabel(slot)} {isBooked && enabledByAdmin ? '(Apartado)' : ''}
                       </button>
                     );
                   })}
@@ -1714,7 +1825,10 @@ export default function App() {
                 <p className="text-xs font-extrabold uppercase text-slate-500">Turno Vespertino</p>
                 <div className="flex flex-wrap gap-2">
                   {AFTERNOON_SLOTS.map((slot) => {
-                    const isOpen = schedule?.days?.[selectedDay]?.enabled && schedule?.days?.[selectedDay]?.slots?.[slot];
+                    const dayName = getDayNameFromIsoDate(selectedDate);
+                    const isOpen = activeDaySlots.afternoon.includes(slot);
+                    const isBooked = bookedSlotsByDate[selectedDate]?.has(slot);
+                    const enabledByAdmin = schedule?.days?.[dayName]?.enabled && schedule?.days?.[dayName]?.slots?.[slot];
                     return (
                       <button
                         key={slot}
@@ -1729,7 +1843,7 @@ export default function App() {
                             : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-500'
                         }`}
                       >
-                        {formatHourLabel(slot)}
+                        {formatHourLabel(slot)} {isBooked && enabledByAdmin ? '(Apartado)' : ''}
                       </button>
                     );
                   })}
@@ -2027,20 +2141,17 @@ export default function App() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Día de entrega *
+                            Fecha de entrega (Día/Mes/Año) *
                           </label>
-                          <select
-                            value={selectedDay}
-                            onChange={(e) => {
-                              setSelectedDay(e.target.value);
-                              setSelectedSlot('');
-                            }}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
-                          >
-                            {availableDays.map((d) => (
-                              <option key={d} value={d}>{d}</option>
-                            ))}
-                          </select>
+                          <input
+                            type="date"
+                            required
+                            min={todayIso}
+                            max={maxDateIso}
+                            value={selectedDate}
+                            onChange={(e) => handleDateChange(e.target.value)}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white font-semibold"
+                          />
                         </div>
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -2466,7 +2577,8 @@ export default function App() {
                               </div>
                             )}
                             <p className="text-xs text-slate-500">
-                              {order.day} {order.slot ? formatHourLabel(order.slot) : ''} •{' '}
+                              {order.deliveryDate ? `${formatDateEs(order.deliveryDate)} • ` : `${order.day} `}
+                              {order.slot ? formatHourLabel(order.slot) : ''} •{' '}
                               {order.deliveryType === 'domicilio'
                                 ? 'Envío a domicilio SLP'
                                 : order.deliveryType === 'republica'
