@@ -25,6 +25,7 @@ import {
   LogOut,
   RefreshCw,
   MapPin,
+  DollarSign,
 } from 'lucide-react';
 
 // --- CONFIGURACIÓN DE FIREBASE (DALE DALE LIA) ---
@@ -58,6 +59,7 @@ const STORAGE_KEYS = {
   inventory: `palos_pinata_inv_${appId}`,
   schedule: `palos_pinata_sched_${appId}`,
   pin: `palos_pinata_pin_${appId}`,
+  prices: `palos_pinata_prices_${appId}`,
   orders: `palos_pinata_orders_${appId}`,
   productImages: `palos_pinata_images_${appId}`,
   customSampleImage: `palos_pinata_custom_sample_${appId}`,
@@ -84,6 +86,13 @@ const writeLocal = (key, value) => {
 const WHATSAPP_NUMBER = '524443071580';
 const DEFAULT_ADMIN_PIN = '1234';
 
+const DEFAULT_PRICES = {
+  stock: 150,
+  custom: 200,
+  deliveryLocal: 100,
+  deliveryNational: 180,
+};
+
 const DAYS_OF_WEEK = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const MORNING_SLOTS = ['09:00', '10:00', '11:00', '12:00', '13:00'];
 const AFTERNOON_SLOTS = ['17:00', '18:00', '19:00'];
@@ -105,7 +114,6 @@ const STOCK_MODELS = [
     id: 'rosa-fiusha',
     name: 'Rosa y Fiusha',
     description: 'Franjas alternadas rosa claro y fiusha con brillantina y flecos rosa/plata',
-    price: 150,
     tinselColors: ['#ec4899', '#e5e7eb', '#be185d', '#f472b6'],
     stripes: ['#e8a0b8', '#9e0046', '#e8a0b8', '#9e0046', '#e8a0b8', '#9e0046'],
     defaultStock: 5,
@@ -114,7 +122,6 @@ const STOCK_MODELS = [
     id: 'azul-turquesa',
     name: 'Azul Rey y Turquesa',
     description: 'Franjas alternadas turquesa y azul rey con brillantina y flecos azul/plata',
-    price: 150,
     tinselColors: ['#1d4ed8', '#e5e7eb', '#06b6d4', '#3b82f6'],
     stripes: ['#0891b2', '#1e3a8a', '#0891b2', '#1e3a8a', '#0891b2', '#1e3a8a'],
     defaultStock: 5,
@@ -123,7 +130,6 @@ const STOCK_MODELS = [
     id: 'morado-lila',
     name: 'Morado y Lila',
     description: 'Franjas alternadas morado y lila con brillantina y flecos plata',
-    price: 150,
     tinselColors: ['#e5e7eb', '#a855f7', '#d1d5db', '#c084fc'],
     stripes: ['#6b21a8', '#c4b5fd', '#6b21a8', '#c4b5fd', '#6b21a8', '#c4b5fd'],
     defaultStock: 5,
@@ -132,7 +138,6 @@ const STOCK_MODELS = [
     id: 'arcoiris',
     name: 'Arcoíris / Multicolor',
     description: 'Naranja, verde, amarillo, fiusha y azul cielo con flecos plata',
-    price: 150,
     tinselColors: ['#e5e7eb', '#9ca3af', '#f3f4f6', '#d1d5db'],
     stripes: ['#ea580c', '#16a34a', '#eab308', '#db2777', '#60a5fa'],
     defaultStock: 5,
@@ -141,7 +146,6 @@ const STOCK_MODELS = [
     id: 'rojo-plata',
     name: 'Rojo y Plata',
     description: 'Franjas alternadas rojo y plata con brillantina y flecos rojo/plata',
-    price: 150,
     tinselColors: ['#b91c1c', '#e5e7eb', '#dc2626', '#d1d5db'],
     stripes: ['#8b0000', '#d1d5db', '#8b0000', '#d1d5db', '#8b0000', '#d1d5db'],
     defaultStock: 5,
@@ -258,6 +262,8 @@ export default function App() {
       return acc;
     }, {})
   );
+  const [prices, setPrices] = useState(DEFAULT_PRICES);
+  const [priceDraft, setPriceDraft] = useState(DEFAULT_PRICES);
   const [productImages, setProductImages] = useState({});
   const [customSampleImage, setCustomSampleImage] = useState(null);
   const [schedule, setSchedule] = useState(buildDefaultSchedule);
@@ -339,7 +345,10 @@ export default function App() {
         acc[m.id] = m.defaultStock;
         return acc;
       }, {});
+      const localPrices = { ...DEFAULT_PRICES, ...readLocal(STORAGE_KEYS.prices, DEFAULT_PRICES) };
       setInventory(readLocal(STORAGE_KEYS.inventory, defaultInv));
+      setPrices(localPrices);
+      setPriceDraft(localPrices);
       setProductImages(readLocal(STORAGE_KEYS.productImages, {}));
       setCustomSampleImage(readLocal(STORAGE_KEYS.customSampleImage, null));
       setSchedule(readLocal(STORAGE_KEYS.schedule, buildDefaultSchedule()));
@@ -393,10 +402,16 @@ export default function App() {
     const unsubSettings = onSnapshot(
       settingsRef,
       (snap) => {
-        if (snap.exists() && snap.data().adminPin) {
-          setAdminPin(snap.data().adminPin);
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data.adminPin) setAdminPin(data.adminPin);
+          if (data.prices) {
+            const merged = { ...DEFAULT_PRICES, ...data.prices };
+            setPrices(merged);
+            setPriceDraft(merged);
+          }
         } else {
-          setDoc(settingsRef, { adminPin: DEFAULT_ADMIN_PIN }).catch((e) =>
+          setDoc(settingsRef, { adminPin: DEFAULT_ADMIN_PIN, prices: DEFAULT_PRICES }).catch((e) =>
             console.error(e)
           );
         }
@@ -449,10 +464,10 @@ export default function App() {
 
   const deliveryFee = useMemo(() => {
     if (cart.length === 0) return 0;
-    if (deliveryType === 'domicilio') return 100;
-    if (deliveryType === 'republica') return stockItemsCount >= 5 ? 0 : 180;
+    if (deliveryType === 'domicilio') return Number(prices.deliveryLocal);
+    if (deliveryType === 'republica') return stockItemsCount >= 5 ? 0 : Number(prices.deliveryNational);
     return 0;
-  }, [cart.length, deliveryType, stockItemsCount]);
+  }, [cart.length, deliveryType, stockItemsCount, prices.deliveryLocal, prices.deliveryNational]);
 
   const grandTotal = subtotal + deliveryFee;
 
@@ -515,7 +530,9 @@ export default function App() {
     if (inCart) {
       setCart((prev) =>
         prev.map((i) =>
-          i.cartId === inCart.cartId ? { ...i, quantity: i.quantity + 1 } : i
+          i.cartId === inCart.cartId
+            ? { ...i, quantity: i.quantity + 1, price: Number(prices.stock) }
+            : i
         )
       );
     } else {
@@ -526,7 +543,7 @@ export default function App() {
           type: 'stock',
           modelId: model.id,
           name: `Palo en Existencia - ${model.name}`,
-          price: 150,
+          price: Number(prices.stock),
           quantity: 1,
         },
       ]);
@@ -541,7 +558,7 @@ export default function App() {
       name: 'Palo Personalizado (Diseño 11 x 45 cm)',
       imageName: customImageName || 'Pendiente de enviar por WhatsApp',
       note: customNote.trim().slice(0, 5),
-      price: 200,
+      price: Number(prices.custom),
       quantity: 1,
     };
     setCart((prev) => [...prev, newItem]);
@@ -588,25 +605,12 @@ export default function App() {
     });
     lines.push('');
     if (order.deliveryType === 'domicilio') {
-      lines.push('*Entrega:* Envío a domicilio (+ $100 MXN)');
-      lines.push(`*Dirección/Ref:* ${order.address || 'La envío en el siguiente mensaje'}`);
-    } else {
-      lines.push('*Entrega:* Tienda comercial en SLP (Sin costo extra)');
-      lines.push(`*Punto:* ${order.store}`);
-    }
-    lines.push(`*Día y hora:* ${order.day} a las ${formatHourLabel(order.slot)}`);
-    lines.push(`*TOTAL A PAGAR:* $${order.total} MXN`);
-    lines.push('');
-    if (order.hasCustom) {
-      lines.push('⚠️ *Adjuntaré mi imagen vertical (11 x 45 cm) para el diseño personalizado en este chat.*');
-    }
-    if (order.deliveryType === 'domicilio') {
-      lines.push('*Entrega:* Envío a domicilio SLP (+ $100 MXN)');
+      lines.push(`*Entrega:* Envío a domicilio SLP (+ $${order.deliveryFee} MXN)`);
       lines.push(`*Dirección/Ref:* ${order.address || 'La envío en el siguiente mensaje'}`);
       lines.push(`*Día y hora:* ${order.day} a las ${formatHourLabel(order.slot)}`);
     } else if (order.deliveryType === 'republica') {
       const envLabel =
-        order.deliveryFee === 0 ? 'GRATIS (Mayoreo 5+ piezas)' : '+ $180 MXN';
+        order.deliveryFee === 0 ? 'GRATIS (Mayoreo 5+ piezas)' : `+ $${order.deliveryFee} MXN`;
       lines.push(`*Entrega:* Envío al interior de la República (${envLabel})`);
       lines.push(`*Dirección / Estado / C.P.:* ${order.address || 'La envío en el siguiente mensaje'}`);
     } else {
@@ -770,6 +774,30 @@ export default function App() {
     }
   };
 
+  const handleSavePrices = async (e) => {
+    e.preventDefault();
+    const cleaned = {
+      stock: Math.max(0, Number(priceDraft.stock) || 0),
+      custom: Math.max(0, Number(priceDraft.custom) || 0),
+      deliveryLocal: Math.max(0, Number(priceDraft.deliveryLocal) || 0),
+      deliveryNational: Math.max(0, Number(priceDraft.deliveryNational) || 0),
+    };
+    try {
+      setPrices(cleaned);
+      setPriceDraft(cleaned);
+      if (db && user?.uid !== 'local-user') {
+        const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
+        await setDoc(settingsRef, { prices: cleaned }, { merge: true });
+      } else {
+        writeLocal(STORAGE_KEYS.prices, cleaned);
+      }
+      showToast('¡Precios actualizados en toda la tienda!');
+    } catch (err) {
+      console.error(err);
+      showToast('Error al guardar precios.', 'error');
+    }
+  };
+
   const handleUploadProductPhoto = (modelId, e) => {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) {
@@ -886,7 +914,7 @@ export default function App() {
       setAdminPin(nextPin);
       if (db && user?.uid !== 'local-user') {
         const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
-        await setDoc(settingsRef, { adminPin: nextPin });
+        await setDoc(settingsRef, { adminPin: nextPin }, { merge: true });
       } else {
         writeLocal(STORAGE_KEYS.pin, nextPin);
       }
@@ -1043,7 +1071,7 @@ export default function App() {
             }`}
           >
             <Package className="w-4 h-4" />
-            En Existencia ($150)
+            En Existencia (${prices.stock})
           </button>
           <button
             onClick={() => setActiveTab('personalizado')}
@@ -1054,7 +1082,7 @@ export default function App() {
             }`}
           >
             <Sparkles className="w-4 h-4" />
-            Personalizado ($200)
+            Personalizado (${prices.custom})
           </button>
           <button
             onClick={() => setActiveTab('horarios')}
@@ -1102,7 +1130,7 @@ export default function App() {
                   ¡Haz que tu piñata brille con nuestros palos decorados!
                 </h2>
                 <p className="text-sm sm:text-base text-white/90">
-                  Elige modelos en existencia por <strong>$150 MXN</strong> o diseña tu propio palo personalizado por <strong>$200 MXN</strong>.
+                  Elige modelos en existencia por <strong>${prices.stock} MXN</strong> o diseña tu propio palo personalizado por <strong>${prices.custom} MXN</strong>.
                 </p>
               </div>
               <button
@@ -1121,10 +1149,10 @@ export default function App() {
                   ¡Importante para tus entregas!
                 </p>
                 <p className="font-medium mt-0.5">
-                  Si pides <strong>envío a domicilio (+ $100 MXN)</strong> o un <strong>palo personalizado</strong>, recuerda mandar tu <strong>ubicación/imagen por WhatsApp al 444 307 1580</strong> al terminar tu pedido.
+                  Si pides <strong>envío a domicilio (+ ${prices.deliveryLocal} MXN)</strong> o un <strong>palo personalizado</strong>, recuerda mandar tu <strong>ubicación/imagen por WhatsApp al 444 307 1580</strong> al terminar tu pedido.
                 </p>
                 <p className="font-medium mt-1 text-red-700">
-                  <strong>Envíos a todo México (solo modelos en existencia):</strong> $180 MXN, o <strong>ENVÍO GRATIS a partir de 5 piezas</strong> (mayoreo). También disponibles en <strong>Amazon</strong>.
+                  <strong>Envíos a todo México (solo modelos en existencia):</strong> ${prices.deliveryNational} MXN, o <strong>ENVÍO GRATIS a partir de 5 piezas</strong> (mayoreo). También disponibles en <strong>Amazon</strong>.
                 </p>
               </div>
             </div>
@@ -1186,7 +1214,7 @@ export default function App() {
                           </div>
                           <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                             <span className="text-lg font-extrabold text-slate-900">
-                              ${model.price} <span className="text-xs font-semibold text-slate-500">MXN</span>
+                              ${prices.stock} <span className="text-xs font-semibold text-slate-500">MXN</span>
                             </span>
                             <button
                               type="button"
@@ -1290,7 +1318,7 @@ export default function App() {
                     Bajo pedido • 3 a 4 días hábiles
                   </span>
                   <h2 className="text-2xl font-extrabold text-slate-900">
-                    Palo Personalizado — $200 MXN
+                    Palo Personalizado — ${prices.custom} MXN
                   </h2>
                   <p className="text-sm text-slate-600 mt-1">
                     Largo total 75 cm (área de imagen de <strong>11 cm de ancho x 45 cm de largo</strong>). No requiere existencias.
@@ -1423,7 +1451,7 @@ export default function App() {
                   className="w-full py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2"
                 >
                   <ShoppingCart className="w-4 h-4" />
-                  Agregar Palo Personalizado ($200 MXN)
+                  Agregar Palo Personalizado (${prices.custom} MXN)
                 </button>
               </div>
             </div>
@@ -1693,7 +1721,7 @@ export default function App() {
                         <Truck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
                         <div>
                           <p className="text-sm font-extrabold">Domicilio SLP</p>
-                          <p className="text-xs text-slate-500">+$100 MXN extra</p>
+                          <p className="text-xs text-slate-500">+${prices.deliveryLocal} MXN extra</p>
                         </div>
                       </button>
                       <button
@@ -1711,7 +1739,7 @@ export default function App() {
                           <p className="text-xs text-slate-500">
                             {stockItemsCount >= 5
                               ? '¡GRATIS (5+ pzas)!'
-                              : '$180 MXN (5+ gratis)'}
+                              : `$${prices.deliveryNational} MXN (5+ gratis)`}
                           </p>
                         </div>
                       </button>
@@ -1768,7 +1796,7 @@ export default function App() {
                             <p className="font-extrabold">
                               {isFreeShippingWholesale
                                 ? '🎉 ¡Felicidades! Por ser compra de mayoreo (5+ piezas) tu envío es GRATIS.'
-                                : `Envío por paquetería: $180 MXN. ¡Te faltan ${Math.max(
+                                : `Envío por paquetería: $${prices.deliveryNational} MXN. ¡Te faltan ${Math.max(
                                     0,
                                     5 - stockItemsCount
                                   )} pieza(s) para envío GRATIS!`}
@@ -1882,7 +1910,7 @@ export default function App() {
                 </div>
                 <h2 className="text-xl font-extrabold text-slate-900">Modo Administrador</h2>
                 <p className="text-xs text-slate-500">
-                  Ingresa tu PIN para editar existencias, fotos reales y horarios. (PIN inicial: 1234)
+                  Ingresa tu PIN para editar precios, existencias, fotos reales y horarios.
                 </p>
                 <input
                   type="password"
@@ -1914,6 +1942,85 @@ export default function App() {
                     <LogOut className="w-3.5 h-3.5" /> Salir
                   </button>
                 </div>
+
+                {/* NUEVA SECCIÓN: EDITOR DE PRECIOS */}
+                <form
+                  onSubmit={handleSavePrices}
+                  className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4"
+                >
+                  <div className="flex items-center gap-2">
+                    <DollarSign className="w-5 h-5 text-emerald-600" />
+                    <h3 className="font-extrabold text-base text-slate-900">
+                      Precios de la tienda (MXN)
+                    </h3>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Palo en Existencia
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={priceDraft.stock}
+                        onChange={(e) =>
+                          setPriceDraft((prev) => ({ ...prev, stock: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Palo Personalizado
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={priceDraft.custom}
+                        onChange={(e) =>
+                          setPriceDraft((prev) => ({ ...prev, custom: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Envío Domicilio SLP
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={priceDraft.deliveryLocal}
+                        onChange={(e) =>
+                          setPriceDraft((prev) => ({ ...prev, deliveryLocal: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        Envío República
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={priceDraft.deliveryNational}
+                        onChange={(e) =>
+                          setPriceDraft((prev) => ({ ...prev, deliveryNational: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition"
+                    >
+                      Guardar precios
+                    </button>
+                  </div>
+                </form>
 
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
                   <h3 className="font-extrabold text-base text-slate-900">
