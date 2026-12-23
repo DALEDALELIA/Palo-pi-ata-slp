@@ -586,15 +586,20 @@ export default function App() {
         },
       ]);
     }
-    showToast(`Agregado: ${model.name}`);
+    showToast(`${model.name} agregado al carrito.`);
   };
 
-  const addCustomItemToCart = () => {
+  const addCustomItemToCart = async () => {
+    let savedImageData = null;
+    if (customImage) {
+      savedImageData = await compressImage(customImage, 600, 0.72);
+    }
     const newItem = {
       cartId: `custom-${Date.now()}`,
       type: 'custom',
       name: 'Palo Personalizado (Diseño 11 x 45 cm)',
       imageName: customImageName || 'Pendiente de enviar por WhatsApp',
+      customImageData: savedImageData,
       note: customNote.trim().slice(0, 5),
       price: Number(prices.custom),
       quantity: 1,
@@ -723,6 +728,7 @@ export default function App() {
           quantity: i.quantity,
           price: i.price,
           note: i.note || '',
+          customImageData: i.customImageData || null,
         })),
         subtotal,
         deliveryFee,
@@ -2349,6 +2355,43 @@ export default function App() {
                                 .map((i) => `${i.quantity}x ${i.name}`)
                                 .join(', ')}
                             </p>
+                            {(order.items || []).some((i) => i.customImageData) && (
+                              <div className="flex flex-wrap gap-2 pt-1.5">
+                                {(order.items || [])
+                                  .filter((i) => i.customImageData)
+                                  .map((i, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="flex items-center gap-2 p-1.5 rounded-xl bg-blue-50 border border-blue-200"
+                                    >
+                                      <img
+                                        src={i.customImageData}
+                                        alt={i.name}
+                                        onClick={() =>
+                                          setLightboxImage({
+                                            src: i.customImageData,
+                                            alt: `Diseño de ${order.customerName}`,
+                                          })
+                                        }
+                                        className="w-10 h-14 object-cover rounded-lg cursor-zoom-in border border-blue-300"
+                                        title="Toca para ver en grande"
+                                      />
+                                      <div className="flex flex-col gap-1 pr-1">
+                                        <span className="text-[10px] font-bold text-blue-900">
+                                          {i.note ? `Nombre: ${i.note}` : 'Diseño subido'}
+                                        </span>
+                                        <a
+                                          href={i.customImageData}
+                                          download={`diseno-${order.customerName || 'cliente'}-${idx + 1}.jpg`}
+                                          className="text-[10px] font-extrabold text-blue-700 hover:underline"
+                                        >
+                                          Descargar foto
+                                        </a>
+                                      </div>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
                             <p className="text-xs text-slate-500">
                               {order.day} {order.slot ? formatHourLabel(order.slot) : ''} •{' '}
                               {order.deliveryType === 'domicilio'
