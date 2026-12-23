@@ -551,6 +551,18 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
+  const handleClearCustomImage = () => {
+    setCustomImage(null);
+    setCustomImageName('');
+    setCustomZoom(1.2);
+    setCustomOffsetX(0);
+    setCustomOffsetY(0);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    showToast('Imagen eliminada. Puedes subir otro diseño.');
+  };
+
   const addStockItemToCart = (model) => {
     const currentStock = Number(inventory[model.id] ?? 0);
     const inCart = cart.find((i) => i.type === 'stock' && i.modelId === model.id);
@@ -662,6 +674,12 @@ export default function App() {
       lines.push(`*Día y hora:* ${order.day} a las ${formatHourLabel(order.slot)}`);
     }
     lines.push(`*TOTAL A PAGAR:* $${order.total} MXN`);
+    if (order.hasCustom) {
+      lines.push('*Anticipo requerido (personalizados):* $100 MXN por pieza');
+      lines.push('• STP CLABE: 646700208300002523');
+      lines.push('• OXXO Tarjeta: 1200 0015 0046 9497');
+      lines.push('_El pedido se realiza cuando la transferencia esté reflejada y la liquidación se realiza cuando el pedido está listo para entrega._');
+    }
     lines.push('');
     if (order.hasCustom) {
       lines.push('⚠️ *Adjuntaré mi imagen vertical (11 x 45 cm) para el diseño personalizado en este chat.*');
@@ -1525,6 +1543,33 @@ export default function App() {
                     <Upload className="w-4 h-4" />
                     {customImageName ? `Cambiar: ${customImageName}` : 'Elegir imagen de mi galería'}
                   </button>
+                  {customImage && (
+                    <button
+                      type="button"
+                      onClick={handleClearCustomImage}
+                      className="w-full py-2 px-4 rounded-xl bg-red-50 border border-red-200 hover:bg-red-100 text-red-700 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Borrar / quitar imagen subida
+                    </button>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 space-y-2 text-xs text-slate-800">
+                  <p className="font-extrabold text-blue-900 uppercase tracking-wide">
+                    Anticipo y datos de depósito (Personalizados)
+                  </p>
+                  <p className="font-semibold">
+                    Anticipo: <strong>$100 MXN</strong> por palo personalizado.
+                  </p>
+                  <div className="p-3 rounded-xl bg-white border border-blue-200 space-y-1">
+                    <p><strong>Banco:</strong> STP</p>
+                    <p><strong>Cuenta CLABE:</strong> <span className="font-mono font-bold">646700208300002523</span></p>
+                    <p><strong>Depósito a tarjeta en OXXO:</strong> <span className="font-mono font-bold">1200 0015 0046 9497</span></p>
+                  </div>
+                  <p className="text-[11px] text-slate-700 leading-relaxed">
+                    El pedido se realiza cuando la transferencia esté reflejada y la liquidación se realiza cuando el pedido está listo para entrega.
+                  </p>
                 </div>
 
                 {customImage && (
@@ -1780,13 +1825,29 @@ export default function App() {
                             key={item.cartId}
                             className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3"
                           >
-                            <div className="min-w-0">
-                              <p className="font-bold text-sm text-slate-900 truncate">
-                                {item.name}
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                ${item.price} MXN c/u
-                              </p>
+                            <div className="min-w-0 flex items-center gap-3">
+                              {item.type === 'custom' && item.customImageData && (
+                                <img
+                                  src={item.customImageData}
+                                  alt="Diseño personalizado"
+                                  onClick={() =>
+                                    setLightboxImage({
+                                      src: item.customImageData,
+                                      alt: 'Diseño personalizado en carrito',
+                                    })
+                                  }
+                                  className="w-11 h-14 object-cover rounded-lg border border-blue-200 cursor-zoom-in shrink-0"
+                                  title="Toca para ver en grande"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-bold text-sm text-slate-900 truncate">
+                                  {item.name}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                  ${item.price} MXN c/u
+                                </p>
+                              </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <button
@@ -2024,6 +2085,18 @@ export default function App() {
                         <span>Total</span>
                         <span className="text-emerald-600">${grandTotal} MXN</span>
                       </div>
+                      {hasCustomInCart && (
+                        <div className="p-3 rounded-2xl bg-blue-50 border border-blue-200 text-xs text-slate-800 space-y-1 mt-2">
+                          <p className="font-extrabold text-blue-900">
+                            Anticipo personalizados: ${cart.filter((i) => i.type === 'custom').reduce((s, i) => s + i.quantity * 100, 0)} MXN
+                          </p>
+                          <p>STP CLABE: <strong>646700208300002523</strong></p>
+                          <p>OXXO Tarjeta: <strong>1200 0015 0046 9497</strong></p>
+                          <p className="text-[11px] text-slate-600">
+                            El pedido se realiza cuando la transferencia esté reflejada y la liquidación se realiza cuando el pedido está listo para entrega.
+                          </p>
+                        </div>
+                      )}
                     </div>
                     <button
                       type="submit"
