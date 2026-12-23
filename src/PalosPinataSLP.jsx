@@ -1,0 +1,2176 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, doc, collection, onSnapshot, setDoc, addDoc, updateDoc } from 'firebase/firestore';
+import {
+  Sparkles,
+  ShoppingCart,
+  Package,
+  AlertTriangle,
+  CheckCircle2,
+  Upload,
+  Plus,
+  Minus,
+  Trash2,
+  Move,
+  ZoomIn,
+  Copy,
+  Check,
+  MessageCircle,
+  Store,
+  Truck,
+  Calendar,
+  Lock,
+  Shield,
+  LogOut,
+  RefreshCw,
+  MapPin,
+} from 'lucide-react';
+
+// --- CONFIGURACIÓN DE FIREBASE (DALE DALE LIA) ---
+const firebaseConfig = {
+  apiKey: "AIzaSyAYgrPrWq5h3uYd5jWsMurEoVFbJ1H4xwY",
+  authDomain: "dale-dale-lia.firebaseapp.com",
+  projectId: "dale-dale-lia",
+  storageBucket: "dale-dale-lia.firebasestorage.app",
+  messagingSenderId: "246304022338",
+  appId: "1:246304022338:web:674383c84170005d91b2db"
+};
+
+const isFirebaseConfigured = Boolean(firebaseConfig && firebaseConfig.apiKey);
+let app = null;
+let auth = null;
+let db = null;
+
+if (isFirebaseConfigured) {
+  try {
+    app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    db = getFirestore(app);
+  } catch (e) {
+    console.warn('Error inicializando Firebase, usando modo local.', e);
+  }
+}
+
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'dale-dale-lia';
+
+const STORAGE_KEYS = {
+  inventory: `palos_pinata_inv_${appId}`,
+  schedule: `palos_pinata_sched_${appId}`,
+  pin: `palos_pinata_pin_${appId}`,
+  orders: `palos_pinata_orders_${appId}`,
+  productImages: `palos_pinata_images_${appId}`,
+  customSampleImage: `palos_pinata_custom_sample_${appId}`,
+};
+
+const readLocal = (key, fallback) => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const writeLocal = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    console.warn('No se pudo guardar en localStorage:', e);
+  }
+};
+
+// --- CONSTANTES Y DATOS INICIALES ---
+const WHATSAPP_NUMBER = '524443071580';
+const DEFAULT_ADMIN_PIN = '1234';
+
+const DAYS_OF_WEEK = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const MORNING_SLOTS = ['09:00', '10:00', '11:00', '12:00', '13:00'];
+const AFTERNOON_SLOTS = ['17:00', '18:00', '19:00'];
+const ALL_SLOTS = [...MORNING_SLOTS, ...AFTERNOON_SLOTS];
+
+const SLP_STORES = [
+  'Plaza Sendero',
+  'Plaza Citadella',
+  'Plaza El Dorado',
+  'Plaza San Luis',
+  'Soriana El Paseo',
+  'H-E-B Carretera 57',
+  'Walmart Salvador Nava',
+  'Otra plaza cercana',
+];
+
+const STOCK_MODELS = [
+  {
+    id: 'rosa-fiusha',
+    name: 'Rosa y Fiusha',
+    description: 'Franjas alternadas rosa claro y fiusha con brillantina y flecos rosa/plata',
+    price: 150,
+    tinselColors: ['#ec4899', '#e5e7eb', '#be185d', '#f472b6'],
+    stripes: ['#e8a0b8', '#9e0046', '#e8a0b8', '#9e0046', '#e8a0b8', '#9e0046'],
+    defaultStock: 5,
+  },
+  {
+    id: 'azul-turquesa',
+    name: 'Azul Rey y Turquesa',
+    description: 'Franjas alternadas turquesa y azul rey con brillantina y flecos azul/plata',
+    price: 150,
+    tinselColors: ['#1d4ed8', '#e5e7eb', '#06b6d4', '#3b82f6'],
+    stripes: ['#0891b2', '#1e3a8a', '#0891b2', '#1e3a8a', '#0891b2', '#1e3a8a'],
+    defaultStock: 5,
+  },
+  {
+    id: 'morado-lila',
+    name: 'Morado y Lila',
+    description: 'Franjas alternadas morado y lila con brillantina y flecos plata',
+    price: 150,
+    tinselColors: ['#e5e7eb', '#a855f7', '#d1d5db', '#c084fc'],
+    stripes: ['#6b21a8', '#c4b5fd', '#6b21a8', '#c4b5fd', '#6b21a8', '#c4b5fd'],
+    defaultStock: 5,
+  },
+  {
+    id: 'arcoiris',
+    name: 'Arcoíris / Multicolor',
+    description: 'Naranja, verde, amarillo, fiusha y azul cielo con flecos plata',
+    price: 150,
+    tinselColors: ['#e5e7eb', '#9ca3af', '#f3f4f6', '#d1d5db'],
+    stripes: ['#ea580c', '#16a34a', '#eab308', '#db2777', '#60a5fa'],
+    defaultStock: 5,
+  },
+  {
+    id: 'rojo-plata',
+    name: 'Rojo y Plata',
+    description: 'Franjas alternadas rojo y plata con brillantina y flecos rojo/plata',
+    price: 150,
+    tinselColors: ['#b91c1c', '#e5e7eb', '#dc2626', '#d1d5db'],
+    stripes: ['#8b0000', '#d1d5db', '#8b0000', '#d1d5db', '#8b0000', '#d1d5db'],
+    defaultStock: 5,
+  },
+];
+
+const CUSTOM_PREVIEW_STYLE = {
+  top: '#1e3a8a',
+  bottom: '#0891b2',
+  tinsel: ['#1d4ed8', '#e5e7eb', '#06b6d4', '#60a5fa'],
+};
+
+const buildDefaultSchedule = () => {
+  const days = {};
+  DAYS_OF_WEEK.forEach((day) => {
+    days[day] = {
+      enabled: true,
+      slots: ALL_SLOTS.reduce((acc, slot) => {
+        acc[slot] = true;
+        return acc;
+      }, {}),
+    };
+  });
+  return { days, updatedAt: new Date().toISOString() };
+};
+
+const formatHourLabel = (slot) => {
+  const map = {
+    '09:00': '9:00 AM',
+    '10:00': '10:00 AM',
+    '11:00': '11:00 AM',
+    '12:00': '12:00 PM',
+    '13:00': '1:00 PM',
+    '17:00': '5:00 PM',
+    '18:00': '6:00 PM',
+    '19:00': '7:00 PM',
+  };
+  return map[slot] || slot;
+};
+
+// --- COMPONENTE VISUAL: FLECOS METÁLICOS ---
+const TinselTop = ({ colors }) => (
+  <div className="relative h-14 w-12 flex items-end justify-center overflow-visible pointer-events-none select-none">
+    {Array.from({ length: 18 }).map((_, i) => {
+      const angle = -36 + i * 4.2;
+      const height = 34 + ((i * 13) % 24);
+      const color = colors[i % colors.length];
+      return (
+        <div
+          key={i}
+          className="absolute bottom-0 w-[2.5px] rounded-t-full opacity-95 shadow-sm"
+          style={{
+            height: `${height}px`,
+            backgroundColor: color,
+            transform: `rotate(${angle}deg)`,
+            transformOrigin: 'bottom center',
+            left: `calc(50% + ${(i - 9) * 1.1}px)`,
+          }}
+        />
+      );
+    })}
+  </div>
+);
+
+// --- COMPONENTE VISUAL: PALO EN EXISTENCIA (ILUSTRACIÓN CSS REALISTA) ---
+const StockStickPreview = ({ model, compact = false }) => {
+  const stickHeight = compact ? 'h-48' : 'h-64';
+  const stickWidth = compact ? 'w-5' : 'w-6';
+  return (
+    <div className="flex flex-col items-center justify-center py-2">
+      <TinselTop colors={model.tinselColors} />
+      <div
+        className={`relative ${stickWidth} ${stickHeight} rounded-sm overflow-hidden shadow-md flex flex-col border border-black/10`}
+      >
+        <div className="flex-1 flex flex-col w-full">
+          {model.stripes.map((color, idx) => (
+            <div
+              key={idx}
+              className="flex-1 w-full relative"
+              style={{
+                backgroundColor: color,
+                backgroundImage:
+                  model.id !== 'arcoiris'
+                    ? 'radial-gradient(rgba(255,255,255,0.45) 1px, transparent 1px), radial-gradient(rgba(255,255,255,0.3) 1px, transparent 1px)'
+                    : 'none',
+                backgroundSize: '6px 6px',
+                backgroundPosition: '0 0, 3px 3px',
+              }}
+            />
+          ))}
+        </div>
+        <div className="h-12 w-full bg-neutral-900 border-t border-black/30" />
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(90deg, rgba(0,0,0,0.38) 0%, rgba(255,255,255,0.28) 28%, rgba(255,255,255,0.08) 52%, rgba(0,0,0,0.42) 100%)',
+          }}
+        />
+      </div>
+      <div className="w-4 h-7 border-2 border-neutral-300 rounded-b-full -mt-1 bg-transparent" />
+    </div>
+  );
+};
+
+// --- COMPONENTE PRINCIPAL ---
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [activeTab, setActiveTab] = useState('catalogo');
+
+  const [inventory, setInventory] = useState(() =>
+    STOCK_MODELS.reduce((acc, m) => {
+      acc[m.id] = m.defaultStock;
+      return acc;
+    }, {})
+  );
+  const [productImages, setProductImages] = useState({});
+  const [customSampleImage, setCustomSampleImage] = useState(null);
+  const [schedule, setSchedule] = useState(buildDefaultSchedule);
+  const [adminPin, setAdminPin] = useState(DEFAULT_ADMIN_PIN);
+  const [orders, setOrders] = useState([]);
+  const [dbError, setDbError] = useState(null);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+
+  const [customImage, setCustomImage] = useState(null);
+  const [customImageName, setCustomImageName] = useState('');
+  const [customZoom, setCustomZoom] = useState(1.2);
+  const [customOffsetX, setCustomOffsetX] = useState(0);
+  const [customOffsetY, setCustomOffsetY] = useState(0);
+  const [customNote, setCustomNote] = useState('');
+  const fileInputRef = useRef(null);
+
+  const [cart, setCart] = useState([]);
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [deliveryType, setDeliveryType] = useState('tienda');
+  const [selectedStore, setSelectedStore] = useState(SLP_STORES[0]);
+  const [customStoreText, setCustomStoreText] = useState('');
+  const [addressText, setAddressText] = useState('');
+  const [selectedDay, setSelectedDay] = useState('Lunes');
+  const [selectedSlot, setSelectedSlot] = useState('');
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const [toast, setToast] = useState(null);
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [confirmCancelOrder, setConfirmCancelOrder] = useState(null);
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => {
+      setToast((current) => (current?.message === message ? null : current));
+    }, 3000);
+  };
+
+  useEffect(() => {
+    if (!auth) {
+      setUser({ uid: 'local-user' });
+      return;
+    }
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        if (err?.code === 'auth/configuration-not-found') {
+          console.warn(
+            'Firebase Authentication aún no está habilitado en la consola. Usando modo local temporalmente.'
+          );
+        } else {
+          console.error('Error de autenticación:', err);
+        }
+        setUser({ uid: 'local-user' });
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+
+    if (!db || user.uid === 'local-user') {
+      const defaultInv = STOCK_MODELS.reduce((acc, m) => {
+        acc[m.id] = m.defaultStock;
+        return acc;
+      }, {});
+      setInventory(readLocal(STORAGE_KEYS.inventory, defaultInv));
+      setProductImages(readLocal(STORAGE_KEYS.productImages, {}));
+      setCustomSampleImage(readLocal(STORAGE_KEYS.customSampleImage, null));
+      setSchedule(readLocal(STORAGE_KEYS.schedule, buildDefaultSchedule()));
+      setAdminPin(readLocal(STORAGE_KEYS.pin, DEFAULT_ADMIN_PIN));
+      setOrders(readLocal(STORAGE_KEYS.orders, []));
+      setIsLoadingData(false);
+      return;
+    }
+
+    const inventoryRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'inventory');
+    const scheduleRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'schedule');
+    const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
+    const ordersColRef = collection(db, 'artifacts', appId, 'public', 'data', 'orders');
+
+    const unsubInv = onSnapshot(
+      inventoryRef,
+      (snap) => {
+        if (snap.exists()) {
+          setInventory(snap.data());
+        } else {
+          const initial = STOCK_MODELS.reduce((acc, m) => {
+            acc[m.id] = m.defaultStock;
+            return acc;
+          }, {});
+          setDoc(inventoryRef, initial).catch((e) => console.error(e));
+          setInventory(initial);
+        }
+        setIsLoadingData(false);
+      },
+      (err) => {
+        console.error('Error inventario:', err);
+        setDbError('Error al cargar el inventario en tiempo real.');
+        setIsLoadingData(false);
+      }
+    );
+
+    const unsubSched = onSnapshot(
+      scheduleRef,
+      (snap) => {
+        if (snap.exists()) {
+          setSchedule(snap.data());
+        } else {
+          const initial = buildDefaultSchedule();
+          setDoc(scheduleRef, initial).catch((e) => console.error(e));
+          setSchedule(initial);
+        }
+      },
+      (err) => console.error('Error calendario:', err)
+    );
+
+    const unsubSettings = onSnapshot(
+      settingsRef,
+      (snap) => {
+        if (snap.exists() && snap.data().adminPin) {
+          setAdminPin(snap.data().adminPin);
+        } else {
+          setDoc(settingsRef, { adminPin: DEFAULT_ADMIN_PIN }).catch((e) =>
+            console.error(e)
+          );
+        }
+      },
+      (err) => console.error('Error configuración:', err)
+    );
+
+    const unsubOrders = onSnapshot(
+      ordersColRef,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        setOrders(list);
+      },
+      (err) => console.error('Error pedidos:', err)
+    );
+
+    return () => {
+      unsubInv();
+      unsubSched();
+      unsubSettings();
+      unsubOrders();
+    };
+  }, [user]);
+
+  const totalItemsCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  const subtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    [cart]
+  );
+
+  const hasCustomInCart = useMemo(
+    () => cart.some((item) => item.type === 'custom'),
+    [cart]
+  );
+
+  const stockItemsCount = useMemo(
+    () =>
+      cart
+        .filter((item) => item.type === 'stock')
+        .reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  const isFreeShippingWholesale = deliveryType === 'republica' && stockItemsCount >= 5;
+
+  const deliveryFee = useMemo(() => {
+    if (cart.length === 0) return 0;
+    if (deliveryType === 'domicilio') return 100;
+    if (deliveryType === 'republica') return stockItemsCount >= 5 ? 0 : 180;
+    return 0;
+  }, [cart.length, deliveryType, stockItemsCount]);
+
+  const grandTotal = subtotal + deliveryFee;
+
+  const availableDays = useMemo(() => {
+    return DAYS_OF_WEEK.filter((day) => {
+      const dayConfig = schedule?.days?.[day];
+      if (!dayConfig || !dayConfig.enabled) return false;
+      return ALL_SLOTS.some((slot) => dayConfig.slots?.[slot]);
+    });
+  }, [schedule]);
+
+  useEffect(() => {
+    if (availableDays.length > 0 && !availableDays.includes(selectedDay)) {
+      setSelectedDay(availableDays[0]);
+      setSelectedSlot('');
+    }
+  }, [availableDays, selectedDay]);
+
+  const activeDaySlots = useMemo(() => {
+    const dayConfig = schedule?.days?.[selectedDay];
+    if (!dayConfig || !dayConfig.enabled) return { morning: [], afternoon: [] };
+    return {
+      morning: MORNING_SLOTS.filter((s) => dayConfig.slots?.[s]),
+      afternoon: AFTERNOON_SLOTS.filter((s) => dayConfig.slots?.[s]),
+    };
+  }, [schedule, selectedDay]);
+
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Por favor selecciona un archivo de imagen válido.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      setCustomImage(event.target.result);
+      setCustomImageName(file.name);
+      setCustomZoom(1.2);
+      setCustomOffsetX(0);
+      setCustomOffsetY(0);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const addStockItemToCart = (model) => {
+    const currentStock = Number(inventory[model.id] ?? 0);
+    const inCart = cart.find((i) => i.type === 'stock' && i.modelId === model.id);
+    const qtyInCart = inCart ? inCart.quantity : 0;
+
+    if (currentStock <= 0) {
+      showToast('Este modelo está agotado.', 'error');
+      return;
+    }
+    if (qtyInCart + 1 > currentStock) {
+      showToast(`Solo quedan ${currentStock} piezas de ${model.name}.`, 'error');
+      return;
+    }
+
+    if (inCart) {
+      setCart((prev) =>
+        prev.map((i) =>
+          i.cartId === inCart.cartId ? { ...i, quantity: i.quantity + 1 } : i
+        )
+      );
+    } else {
+      setCart((prev) => [
+        ...prev,
+        {
+          cartId: `stock-${model.id}`,
+          type: 'stock',
+          modelId: model.id,
+          name: `Palo en Existencia - ${model.name}`,
+          price: 150,
+          quantity: 1,
+        },
+      ]);
+    }
+    showToast(`Agregado: ${model.name}`);
+  };
+
+  const addCustomItemToCart = () => {
+    const newItem = {
+      cartId: `custom-${Date.now()}`,
+      type: 'custom',
+      name: 'Palo Personalizado (Diseño 11 x 45 cm)',
+      imageName: customImageName || 'Pendiente de enviar por WhatsApp',
+      note: customNote.trim().slice(0, 5),
+      price: 200,
+      quantity: 1,
+    };
+    setCart((prev) => [...prev, newItem]);
+    showToast('Palo personalizado agregado al carrito.');
+    setActiveTab('carrito');
+  };
+
+  const updateCartQuantity = (cartId, delta) => {
+    setCart((prev) =>
+      prev
+        .map((item) => {
+          if (item.cartId !== cartId) return item;
+          const nextQty = item.quantity + delta;
+          if (nextQty <= 0) return null;
+          if (item.type === 'stock') {
+            const maxStock = Number(inventory[item.modelId] ?? 0);
+            if (nextQty > maxStock) {
+              showToast(`Stock máximo disponible: ${maxStock}`, 'error');
+              return item;
+            }
+          }
+          return { ...item, quantity: nextQty };
+        })
+        .filter(Boolean)
+    );
+  };
+
+  const removeFromCart = (cartId) => {
+    setCart((prev) => prev.filter((item) => item.cartId !== cartId));
+  };
+
+  const buildOrderSummaryText = (order) => {
+    const lines = [];
+    lines.push('🎉 *NUEVO PEDIDO - PALOS DE PIÑATA SLP* 🎉');
+    lines.push(`*Cliente:* ${order.customerName}`);
+    if (order.customerPhone) lines.push(`*Tel:* ${order.customerPhone}`);
+    lines.push('');
+    lines.push('*Productos:*');
+    order.items.forEach((item) => {
+      lines.push(`• ${item.quantity}x ${item.name} — $${item.price * item.quantity} MXN`);
+      if (item.type === 'custom' && item.note) {
+        lines.push(`  _Nombre corto: ${item.note}_`);
+      }
+    });
+    lines.push('');
+    if (order.deliveryType === 'domicilio') {
+      lines.push('*Entrega:* Envío a domicilio (+ $100 MXN)');
+      lines.push(`*Dirección/Ref:* ${order.address || 'La envío en el siguiente mensaje'}`);
+    } else {
+      lines.push('*Entrega:* Tienda comercial en SLP (Sin costo extra)');
+      lines.push(`*Punto:* ${order.store}`);
+    }
+    lines.push(`*Día y hora:* ${order.day} a las ${formatHourLabel(order.slot)}`);
+    lines.push(`*TOTAL A PAGAR:* $${order.total} MXN`);
+    lines.push('');
+    if (order.hasCustom) {
+      lines.push('⚠️ *Adjuntaré mi imagen vertical (11 x 45 cm) para el diseño personalizado en este chat.*');
+    }
+    if (order.deliveryType === 'domicilio') {
+      lines.push('*Entrega:* Envío a domicilio SLP (+ $100 MXN)');
+      lines.push(`*Dirección/Ref:* ${order.address || 'La envío en el siguiente mensaje'}`);
+      lines.push(`*Día y hora:* ${order.day} a las ${formatHourLabel(order.slot)}`);
+    } else if (order.deliveryType === 'republica') {
+      const envLabel =
+        order.deliveryFee === 0 ? 'GRATIS (Mayoreo 5+ piezas)' : '+ $180 MXN';
+      lines.push(`*Entrega:* Envío al interior de la República (${envLabel})`);
+      lines.push(`*Dirección / Estado / C.P.:* ${order.address || 'La envío en el siguiente mensaje'}`);
+    } else {
+      lines.push('*Entrega:* Tienda comercial en SLP (Sin costo extra)');
+      lines.push(`*Punto:* ${order.store}`);
+      lines.push(`*Día y hora:* ${order.day} a las ${formatHourLabel(order.slot)}`);
+    }
+    lines.push(`*TOTAL A PAGAR:* $${order.total} MXN`);
+    lines.push('');
+    if (order.hasCustom) {
+      lines.push('⚠️ *Adjuntaré mi imagen vertical (11 x 45 cm) para el diseño personalizado en este chat.*');
+    }
+    if (order.deliveryType === 'domicilio' || order.deliveryType === 'republica') {
+      lines.push('📍 *Compartiré mi ubicación/dirección exacta para el envío.*');
+    }
+    return lines.join('\n');
+  };
+
+  const handleConfirmOrder = async (e) => {
+    e.preventDefault();
+    if (!user) {
+      showToast('Conectando con el servidor, intenta en un segundo.', 'error');
+      return;
+    }
+    if (cart.length === 0) {
+      showToast('Tu carrito está vacío.', 'error');
+      return;
+    }
+    if (!customerName.trim()) {
+      showToast('Por favor escribe tu nombre.', 'error');
+      return;
+    }
+    if (deliveryType === 'republica' && hasCustomInCart) {
+      showToast(
+        'El envío al interior de la República solo aplica para modelos en existencia (no personalizados).',
+        'error'
+      );
+      return;
+    }
+    if (deliveryType !== 'republica' && (!selectedDay || !selectedSlot)) {
+      showToast('Selecciona un día y horario disponible.', 'error');
+      return;
+    }
+
+    for (const item of cart) {
+      if (item.type === 'stock') {
+        const available = Number(inventory[item.modelId] ?? 0);
+        if (item.quantity > available) {
+          showToast(
+            `Lo sentimos, solo quedan ${available} piezas de ${item.name}.`,
+            'error'
+          );
+          return;
+        }
+      }
+    }
+
+    setIsSubmittingOrder(true);
+    try {
+      const storeChoice =
+        selectedStore === 'Otra plaza cercana' && customStoreText.trim()
+          ? `Otra plaza: ${customStoreText.trim()}`
+          : selectedStore;
+
+      const orderPayload = {
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        items: cart.map((i) => ({
+          type: i.type,
+          modelId: i.modelId || null,
+          name: i.name,
+          quantity: i.quantity,
+          price: i.price,
+          note: i.note || '',
+        })),
+        subtotal,
+        deliveryFee,
+        total: grandTotal,
+        deliveryType,
+        store: deliveryType === 'tienda' ? storeChoice : '',
+        address:
+          deliveryType === 'domicilio' || deliveryType === 'republica'
+            ? addressText.trim()
+            : '',
+        day: deliveryType === 'republica' ? 'Envío por paquetería' : selectedDay,
+        slot: deliveryType === 'republica' ? '' : selectedSlot,
+        hasCustom: hasCustomInCart,
+        status: 'activo',
+        createdAt: new Date().toISOString(),
+      };
+
+      let orderId = null;
+      if (db && user.uid !== 'local-user') {
+        const ordersColRef = collection(db, 'artifacts', appId, 'public', 'data', 'orders');
+        const docRef = await addDoc(ordersColRef, orderPayload);
+        orderId = docRef.id;
+      }
+
+      const nextInventory = { ...inventory };
+      let stockChanged = false;
+      cart.forEach((item) => {
+        if (item.type === 'stock') {
+          const current = Number(nextInventory[item.modelId] ?? 0);
+          nextInventory[item.modelId] = Math.max(0, current - item.quantity);
+          stockChanged = true;
+        }
+      });
+
+      const createdOrder = { id: orderId || `local-${Date.now()}`, ...orderPayload };
+
+      if (!db || user.uid === 'local-user') {
+        const nextOrders = [createdOrder, ...orders];
+        setOrders(nextOrders);
+        writeLocal(STORAGE_KEYS.orders, nextOrders);
+        if (stockChanged) {
+          setInventory(nextInventory);
+          writeLocal(STORAGE_KEYS.inventory, nextInventory);
+        }
+      } else if (stockChanged) {
+        const inventoryRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'inventory');
+        await setDoc(inventoryRef, nextInventory);
+      }
+
+      setConfirmedOrder(createdOrder);
+      setCart([]);
+      showToast('¡Pedido registrado! Ahora envíalo por WhatsApp.');
+    } catch (err) {
+      console.error('Error al registrar pedido:', err);
+      showToast('Ocurrió un error al registrar el pedido. Intenta de nuevo.', 'error');
+    } finally {
+      setIsSubmittingOrder(false);
+    }
+  };
+
+  const handleUnlockAdmin = (e) => {
+    e.preventDefault();
+    if (pinInput === adminPin) {
+      setIsAdminUnlocked(true);
+      setPinError('');
+      setPinInput('');
+    } else {
+      setPinError('PIN incorrecto.');
+    }
+  };
+
+  const handleUpdateStock = async (modelId, newValue) => {
+    const qty = Math.max(0, parseInt(newValue, 10) || 0);
+    const nextInv = { ...inventory, [modelId]: qty };
+    try {
+      setInventory(nextInv);
+      if (db && user?.uid !== 'local-user') {
+        const inventoryRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'inventory');
+        await setDoc(inventoryRef, nextInv);
+      } else {
+        writeLocal(STORAGE_KEYS.inventory, nextInv);
+      }
+      showToast('Stock actualizado.');
+    } catch (err) {
+      console.error(err);
+      showToast('Error al actualizar stock.', 'error');
+    }
+  };
+
+  const handleUploadProductPhoto = (modelId, e) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('Selecciona una imagen válida.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const next = { ...productImages, [modelId]: event.target.result };
+      setProductImages(next);
+      writeLocal(STORAGE_KEYS.productImages, next);
+      showToast('Foto real guardada.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadCustomSample = (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('Selecciona una imagen válida.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      setCustomSampleImage(event.target.result);
+      writeLocal(STORAGE_KEYS.customSampleImage, event.target.result);
+      showToast('Foto de muestra personalizada guardada.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleToggleDay = async (day) => {
+    const dayObj = schedule.days[day];
+    const nextSchedule = {
+      ...schedule,
+      updatedAt: new Date().toISOString(),
+      days: {
+        ...schedule.days,
+        [day]: {
+          ...dayObj,
+          enabled: !dayObj.enabled,
+        },
+      },
+    };
+    try {
+      setSchedule(nextSchedule);
+      if (db && user?.uid !== 'local-user') {
+        const scheduleRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'schedule');
+        await setDoc(scheduleRef, nextSchedule);
+      } else {
+        writeLocal(STORAGE_KEYS.schedule, nextSchedule);
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('Error al actualizar el día.', 'error');
+    }
+  };
+
+  const handleToggleSlot = async (day, slot) => {
+    const dayObj = schedule.days[day];
+    const nextSchedule = {
+      ...schedule,
+      updatedAt: new Date().toISOString(),
+      days: {
+        ...schedule.days,
+        [day]: {
+          ...dayObj,
+          slots: {
+            ...dayObj.slots,
+            [slot]: !dayObj.slots?.[slot],
+          },
+        },
+      },
+    };
+    try {
+      setSchedule(nextSchedule);
+      if (db && user?.uid !== 'local-user') {
+        const scheduleRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'schedule');
+        await setDoc(scheduleRef, nextSchedule);
+      } else {
+        writeLocal(STORAGE_KEYS.schedule, nextSchedule);
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('Error al actualizar la hora.', 'error');
+    }
+  };
+
+  const handleResetWeeklySchedule = async () => {
+    const fresh = buildDefaultSchedule();
+    try {
+      setSchedule(fresh);
+      if (db && user?.uid !== 'local-user') {
+        const scheduleRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'schedule');
+        await setDoc(scheduleRef, fresh);
+      } else {
+        writeLocal(STORAGE_KEYS.schedule, fresh);
+      }
+      showToast('Calendario semanal reiniciado para el lunes.');
+    } catch (err) {
+      console.error(err);
+      showToast('Error al reiniciar calendario.', 'error');
+    }
+  };
+
+  const handleChangePin = async (e) => {
+    e.preventDefault();
+    if (newPinInput.trim().length < 4) {
+      showToast('El PIN debe tener al menos 4 dígitos.', 'error');
+      return;
+    }
+    try {
+      const nextPin = newPinInput.trim();
+      setAdminPin(nextPin);
+      if (db && user?.uid !== 'local-user') {
+        const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
+        await setDoc(settingsRef, { adminPin: nextPin });
+      } else {
+        writeLocal(STORAGE_KEYS.pin, nextPin);
+      }
+      setNewPinInput('');
+      showToast('PIN de administrador actualizado.');
+    } catch (err) {
+      console.error(err);
+      showToast('Error al cambiar PIN.', 'error');
+    }
+  };
+
+  const executeCancelOrder = async () => {
+    if (!confirmCancelOrder) return;
+    const order = confirmCancelOrder;
+    try {
+      const nextInventory = { ...inventory };
+      let stockRestored = false;
+      (order.items || []).forEach((item) => {
+        if (item.type === 'stock' && item.modelId) {
+          nextInventory[item.modelId] =
+            Number(nextInventory[item.modelId] ?? 0) + Number(item.quantity || 0);
+          stockRestored = true;
+        }
+      });
+
+      if (db && user?.uid !== 'local-user') {
+        const orderRef = doc(db, 'artifacts', appId, 'public', 'data', 'orders', order.id);
+        await updateDoc(orderRef, { status: 'cancelado' });
+        if (stockRestored) {
+          const inventoryRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'inventory');
+          await setDoc(inventoryRef, nextInventory);
+        }
+      } else {
+        const nextOrders = orders.map((o) =>
+          o.id === order.id ? { ...o, status: 'cancelado' } : o
+        );
+        setOrders(nextOrders);
+        writeLocal(STORAGE_KEYS.orders, nextOrders);
+        if (stockRestored) {
+          setInventory(nextInventory);
+          writeLocal(STORAGE_KEYS.inventory, nextInventory);
+        }
+      }
+
+      showToast('Pedido cancelado y stock regresado al inventario.');
+    } catch (err) {
+      console.error(err);
+      showToast('Error al cancelar el pedido.', 'error');
+    } finally {
+      setConfirmCancelOrder(null);
+    }
+  };
+
+  const copyToClipboard = (text) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedSummary(true);
+    showToast('Resumen copiado al portapapeles.');
+    setTimeout(() => setCopiedSummary(false), 2500);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
+      {toast && (
+        <div
+          className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold flex items-center gap-2 transition-all ${
+            toast.type === 'error'
+              ? 'bg-red-600 text-white'
+              : 'bg-slate-900 text-white'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {confirmCancelOrder && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3 text-red-600">
+              <AlertTriangle className="w-6 h-6 shrink-0" />
+              <h3 className="font-bold text-lg">¿Cancelar pedido?</h3>
+            </div>
+            <p className="text-sm text-slate-600">
+              Se cancelará el pedido de{' '}
+              <span className="font-semibold text-slate-900">
+                {confirmCancelOrder.customerName}
+              </span>{' '}
+              y si incluye palos en existencia, las piezas se regresarán automáticamente al stock.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setConfirmCancelOrder(null)}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200"
+              >
+                No, volver
+              </button>
+              <button
+                onClick={executeCancelOrder}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700"
+              >
+                Sí, cancelar y regresar stock
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+          <button
+            onClick={() => setActiveTab('catalogo')}
+            className="flex items-center gap-2 text-left"
+          >
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-pink-600 via-fuchsia-600 to-blue-600 flex items-center justify-center text-white shadow-md">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="font-extrabold text-base sm:text-lg leading-tight bg-gradient-to-r from-pink-600 to-blue-600 bg-clip-text text-transparent">
+                Palos de Piñata SLP
+              </h1>
+              <p className="text-[11px] sm:text-xs text-slate-500 font-medium">
+                San Luis Potosí, México • Personalizados y Stock
+              </p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setActiveTab('carrito')}
+              className="relative flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 transition"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span className="hidden sm:inline">Carrito</span>
+              {totalItemsCount > 0 && (
+                <span className="absolute -top-2 -right-2 min-w-[20px] h-5 px-1 rounded-full bg-pink-600 text-white text-xs font-bold flex items-center justify-center shadow">
+                  {totalItemsCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-6xl mx-auto px-4 pb-2 flex gap-2 overflow-x-auto no-scrollbar">
+          <button
+            onClick={() => setActiveTab('catalogo')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 ${
+              activeTab === 'catalogo'
+                ? 'bg-pink-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Package className="w-4 h-4" />
+            En Existencia ($150)
+          </button>
+          <button
+            onClick={() => setActiveTab('personalizado')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 ${
+              activeTab === 'personalizado'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            Personalizado ($200)
+          </button>
+          <button
+            onClick={() => setActiveTab('horarios')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 ${
+              activeTab === 'horarios'
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Calendar className="w-4 h-4" />
+            Horarios
+          </button>
+          <button
+            onClick={() => setActiveTab('carrito')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition flex items-center gap-1.5 ${
+              activeTab === 'carrito'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <ShoppingCart className="w-4 h-4" />
+            Pedido ({totalItemsCount})
+          </button>
+        </div>
+      </header>
+
+      {dbError && (
+        <div className="max-w-6xl mx-auto px-4 mt-4 w-full">
+          <div className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-700 text-sm flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{dbError}</span>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 max-w-6xl mx-auto px-4 py-6 w-full">
+        {activeTab === 'catalogo' && (
+          <div className="space-y-6">
+            <div className="rounded-3xl bg-gradient-to-r from-pink-600 via-fuchsia-600 to-blue-600 text-white p-6 sm:p-8 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div className="space-y-2 max-w-xl">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold uppercase tracking-wider">
+                  <Sparkles className="w-3.5 h-3.5" /> Entrega en San Luis Potosí
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-extrabold leading-tight">
+                  ¡Haz que tu piñata brille con nuestros palos decorados!
+                </h2>
+                <p className="text-sm sm:text-base text-white/90">
+                  Elige modelos en existencia por <strong>$150 MXN</strong> o diseña tu propio palo personalizado por <strong>$200 MXN</strong>.
+                </p>
+              </div>
+              <button
+                onClick={() => setActiveTab('personalizado')}
+                className="px-5 py-3 rounded-2xl bg-white text-blue-700 font-extrabold text-sm shadow-md hover:bg-blue-50 transition flex items-center gap-2 shrink-0"
+              >
+                <Upload className="w-4 h-4" />
+                Probar Simulador Personalizado
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-500 text-red-800 flex items-start gap-3 shadow-sm">
+              <AlertTriangle className="w-6 h-6 text-red-600 shrink-0 mt-0.5" />
+              <div className="text-sm">
+                <p className="font-extrabold uppercase tracking-wide text-red-700">
+                  ¡Importante para tus entregas!
+                </p>
+                <p className="font-medium mt-0.5">
+                  Si pides <strong>envío a domicilio (+ $100 MXN)</strong> o un <strong>palo personalizado</strong>, recuerda mandar tu <strong>ubicación/imagen por WhatsApp al 444 307 1580</strong> al terminar tu pedido.
+                </p>
+                <p className="font-medium mt-1 text-red-700">
+                  <strong>Envíos a todo México (solo modelos en existencia):</strong> $180 MXN, o <strong>ENVÍO GRATIS a partir de 5 piezas</strong> (mayoreo). También disponibles en <strong>Amazon</strong>.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-xl font-extrabold text-slate-900">
+                  Modelos en Existencia
+                </h3>
+                <span className="text-xs font-semibold text-slate-500 bg-white px-3 py-1 rounded-full border border-slate-200">
+                  Stock actualizado en tiempo real
+                </span>
+              </div>
+
+              {isLoadingData ? (
+                <div className="text-center py-12 text-slate-500 font-medium">
+                  Cargando inventario en tiempo real...
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                  {STOCK_MODELS.map((model) => {
+                    const stock = Number(inventory[model.id] ?? 0);
+                    const isOutOfStock = stock <= 0;
+                    return (
+                      <div
+                        key={model.id}
+                        className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col"
+                      >
+                        <div className="bg-slate-50 pt-4 pb-2 relative flex items-center justify-center border-b border-slate-100">
+                          <span
+                            className={`absolute top-3 right-3 px-2.5 py-1 rounded-full text-xs font-extrabold ${
+                              isOutOfStock
+                                ? 'bg-red-100 text-red-700 border border-red-200'
+                                : stock <= 2
+                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                            }`}
+                          >
+                            {isOutOfStock ? 'Agotado' : `${stock} disp.`}
+                          </span>
+                          {productImages[model.id] ? (
+                            <img
+                              src={productImages[model.id]}
+                              alt={model.name}
+                              className="h-64 w-auto object-contain py-2"
+                            />
+                          ) : (
+                            <StockStickPreview model={model} />
+                          )}
+                        </div>
+                        <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                          <div>
+                            <h4 className="font-extrabold text-base text-slate-900">
+                              {model.name}
+                            </h4>
+                            <p className="text-xs text-slate-500 mt-1">
+                              {model.description}
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                            <span className="text-lg font-extrabold text-slate-900">
+                              ${model.price} <span className="text-xs font-semibold text-slate-500">MXN</span>
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isOutOfStock}
+                              onClick={() => addStockItemToCart(model)}
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                                isOutOfStock
+                                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                                  : 'bg-pink-600 text-white hover:bg-pink-700'
+                              }`}
+                            >
+                              {isOutOfStock ? 'Agotado' : 'Agregar'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'personalizado' && (
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col md:flex-row gap-8 items-start">
+              <div className="w-full md:w-1/2 flex flex-col items-center">
+                <div className="w-full bg-slate-50 rounded-3xl border border-slate-200 p-6 flex flex-col items-center">
+                  <div className="flex flex-col items-center justify-center py-2">
+                    <TinselTop colors={CUSTOM_PREVIEW_STYLE.tinsel} />
+                    <div className="relative w-7 h-72 rounded-sm overflow-hidden shadow-lg flex flex-col border border-black/15 bg-white">
+                      <div
+                        className="h-9 w-full relative"
+                        style={{
+                          backgroundColor: CUSTOM_PREVIEW_STYLE.top,
+                          backgroundImage:
+                            'radial-gradient(rgba(255,255,255,0.45) 1px, transparent 1px)',
+                          backgroundSize: '5px 5px',
+                        }}
+                      />
+                      <div className="flex-1 w-full bg-white relative overflow-hidden flex items-center justify-center">
+                        {customImage ? (
+                          <img
+                            src={customImage}
+                            alt="Vista previa personalizada"
+                            className="h-full w-full object-cover object-center pointer-events-none select-none"
+                            style={{
+                              transform: `translate(${customOffsetX}px, ${customOffsetY}px) scale(${customZoom * 0.92}, ${customZoom})`,
+                              transformOrigin: 'center center',
+                            }}
+                          />
+                        ) : (
+                          <span className="text-[8px] font-bold text-slate-400 -rotate-90 whitespace-nowrap tracking-wider uppercase">
+                            Tu imagen aquí (11 x 45 cm)
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="h-8 w-full relative"
+                        style={{
+                          backgroundColor: CUSTOM_PREVIEW_STYLE.bottom,
+                          backgroundImage:
+                            'radial-gradient(rgba(255,255,255,0.45) 1px, transparent 1px)',
+                          backgroundSize: '5px 5px',
+                        }}
+                      />
+                      <div className="h-14 w-full bg-neutral-900 border-t border-black/30" />
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          background:
+                            'linear-gradient(90deg, rgba(0,0,0,0.42) 0%, rgba(255,255,255,0.3) 26%, rgba(255,255,255,0.05) 55%, rgba(0,0,0,0.48) 100%)',
+                        }}
+                      />
+                    </div>
+                    <div className="w-4 h-7 border-2 border-neutral-300 rounded-b-full -mt-1 bg-transparent" />
+                  </div>
+                  <p className="text-[11px] text-center text-slate-600 mt-4 max-w-xs leading-relaxed">
+                    <strong>Nota realista:</strong> El espacio de impresión mide <strong>11 cm de ancho x 45 cm de largo</strong>. Al ser cilíndrico, las imágenes anchas pierden proporción.
+                  </p>
+                </div>
+
+                {customSampleImage && (
+                  <div className="w-full mt-4 p-4 rounded-2xl bg-white border border-slate-200 shadow-sm text-center space-y-2">
+                    <span className="text-[11px] font-bold uppercase text-slate-500">
+                      Ejemplo de producto real terminado
+                    </span>
+                    <img
+                      src={customSampleImage}
+                      alt="Ejemplo real de palo personalizado"
+                      className="h-56 mx-auto object-contain rounded-xl"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="w-full md:w-1/2 space-y-5">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold mb-2">
+                    Bajo pedido • 3 a 4 días hábiles
+                  </span>
+                  <h2 className="text-2xl font-extrabold text-slate-900">
+                    Palo Personalizado — $200 MXN
+                  </h2>
+                  <p className="text-sm text-slate-600 mt-1">
+                    Largo total 75 cm (área de imagen de <strong>11 cm de ancho x 45 cm de largo</strong>). No requiere existencias.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-500 text-red-800 flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                  <p className="text-xs sm:text-sm font-bold">
+                    ¡IMPORTANTE! No olvides enviar tu imagen por WhatsApp al 444 307 1580 al finalizar tu pedido.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-3">
+                  <p className="text-xs font-extrabold text-amber-900 uppercase tracking-wide">
+                    Guía de imagen recomendada (11 x 45 cm)
+                  </p>
+                  <p className="text-xs text-amber-800 leading-relaxed">
+                    Para que tu palo quede increíble y no se vea feo ni desproporcionado, elige una imagen <strong>vertical y delgada</strong> (1 solo personaje alto o pocos apilados hacia arriba). <strong>No uses fotos horizontales ni con muchos personajes a lo ancho.</strong>
+                  </p>
+                  <div className="flex items-center justify-center gap-6 pt-1">
+                    <div className="flex flex-col items-center gap-1">
+                      <div className="w-10 h-28 rounded-lg border-2 border-emerald-600 bg-white flex flex-col items-center justify-center gap-1 p-1 shadow-sm">
+                        <div className="w-5 h-5 rounded-full bg-emerald-200" />
+                        <div className="w-6 h-12 rounded-md bg-emerald-100" />
+                      </div>
+                      <span className="text-[10px] font-extrabold text-emerald-700">✓ SÍ (Vertical)</span>
+                      <span className="text-[9px] text-slate-500 font-semibold">11 x 45 cm</span>
+                    </div>
+                    <div className="flex flex-col items-center gap-1">
+                      <div className="w-28 h-14 rounded-lg border-2 border-red-500 bg-white flex items-center justify-center gap-1 p-1 relative opacity-80">
+                        <div className="w-5 h-5 rounded-full bg-red-200" />
+                        <div className="w-5 h-5 rounded-full bg-red-200" />
+                        <div className="w-5 h-5 rounded-full bg-red-200" />
+                      </div>
+                      <span className="text-[10px] font-extrabold text-red-600">✗ NO (Horizontal)</span>
+                      <span className="text-[9px] text-slate-500 font-semibold">Se deforma</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-sm font-bold text-slate-800">
+                    1. Sube una imagen vertical para previsualizar
+                  </label>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-700 font-bold text-sm flex items-center justify-center gap-2 transition"
+                  >
+                    <Upload className="w-4 h-4" />
+                    {customImageName ? `Cambiar: ${customImageName}` : 'Elegir imagen de mi galería'}
+                  </button>
+                </div>
+
+                {customImage && (
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                      <span className="flex items-center gap-1"><ZoomIn className="w-3.5 h-3.5" /> Zoom</span>
+                      <span>{Math.round(customZoom * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.6"
+                      max="3"
+                      step="0.1"
+                      value={customZoom}
+                      onChange={(e) => setCustomZoom(Number(e.target.value))}
+                      className="w-full accent-blue-600"
+                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1 mb-1">
+                          <Move className="w-3 h-3" /> Izq / Der
+                        </span>
+                        <input
+                          type="range"
+                          min="-80"
+                          max="80"
+                          value={customOffsetX}
+                          onChange={(e) => setCustomOffsetX(Number(e.target.value))}
+                          className="w-full accent-blue-600"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1 mb-1">
+                          <Move className="w-3 h-3" /> Arriba / Abajo
+                        </span>
+                        <input
+                          type="range"
+                          min="-120"
+                          max="120"
+                          value={customOffsetY}
+                          onChange={(e) => setCustomOffsetY(Number(e.target.value))}
+                          className="w-full accent-blue-600"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-bold text-slate-800">
+                    2. Nombre corto para tu diseño (opcional, máximo 5 letras)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={5}
+                    value={customNote}
+                    onChange={(e) => setCustomNote(e.target.value.slice(0, 5))}
+                    placeholder="Ej: Mateo, Sofía, Ana..."
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-slate-500">
+                    <span>Solo cabe un nombre corto (máx. 5 letras).</span>
+                    <span className="font-bold">{customNote.length}/5</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={addCustomItemToCart}
+                  className="w-full py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2"
+                >
+                  <ShoppingCart className="w-4 h-4" />
+                  Agregar Palo Personalizado ($200 MXN)
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'horarios' && (
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-5">
+            <div>
+              <h2 className="text-2xl font-extrabold text-slate-900">
+                Horarios de Entrega (Semana Actual)
+              </h2>
+              <p className="text-sm text-slate-500 mt-1">
+                Lunes a Sábado • Mañana (9:00 AM a 1:00 PM) y Tarde (5:00 PM a 7:00 PM). Elige tu día y hora.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {DAYS_OF_WEEK.map((day) => {
+                const enabled = schedule?.days?.[day]?.enabled;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    disabled={!enabled}
+                    onClick={() => {
+                      setSelectedDay(day);
+                      setSelectedSlot('');
+                    }}
+                    className={`px-4 py-2 rounded-xl text-sm font-bold border transition ${
+                      !enabled
+                        ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed line-through'
+                        : selectedDay === day
+                        ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {day}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <p className="text-xs font-extrabold uppercase text-slate-500">Turno Matutino</p>
+                <div className="flex flex-wrap gap-2">
+                  {MORNING_SLOTS.map((slot) => {
+                    const isOpen = schedule?.days?.[selectedDay]?.enabled && schedule?.days?.[selectedDay]?.slots?.[slot];
+                    return (
+                      <button
+                        key={slot}
+                        type="button"
+                        disabled={!isOpen}
+                        onClick={() => setSelectedSlot(slot)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                          !isOpen
+                            ? 'bg-slate-200 text-slate-400 border-slate-200 cursor-not-allowed line-through'
+                            : selectedSlot === slot
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-500'
+                        }`}
+                      >
+                        {formatHourLabel(slot)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <p className="text-xs font-extrabold uppercase text-slate-500">Turno Vespertino</p>
+                <div className="flex flex-wrap gap-2">
+                  {AFTERNOON_SLOTS.map((slot) => {
+                    const isOpen = schedule?.days?.[selectedDay]?.enabled && schedule?.days?.[selectedDay]?.slots?.[slot];
+                    return (
+                      <button
+                        key={slot}
+                        type="button"
+                        disabled={!isOpen}
+                        onClick={() => setSelectedSlot(slot)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                          !isOpen
+                            ? 'bg-slate-200 text-slate-400 border-slate-200 cursor-not-allowed line-through'
+                            : selectedSlot === slot
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-500'
+                        }`}
+                      >
+                        {formatHourLabel(slot)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'carrito' && (
+          <div className="space-y-6">
+            {confirmedOrder ? (
+              <div className="bg-white rounded-3xl border border-emerald-200 shadow-sm p-6 sm:p-8 max-w-2xl mx-auto space-y-5">
+                <div className="flex items-center gap-3 text-emerald-700">
+                  <CheckCircle2 className="w-8 h-8 shrink-0" />
+                  <div>
+                    <h2 className="text-2xl font-extrabold">¡Pedido registrado!</h2>
+                    <p className="text-sm text-slate-600">
+                      Ahora mándanos el resumen por WhatsApp para confirmar tu entrega.
+                    </p>
+                  </div>
+                </div>
+
+                {(confirmedOrder.hasCustom || confirmedOrder.deliveryType === 'domicilio') && (
+                  <div className="p-4 rounded-2xl bg-red-50 border-2 border-red-500 text-red-800 space-y-1">
+                    <p className="font-extrabold text-sm flex items-center gap-2">
+                      <AlertTriangle className="w-5 h-5 shrink-0" />
+                      ¡NO LO OLVIDES AL ENVIAR TU WHATSAPP!
+                    </p>
+                    {confirmedOrder.hasCustom && (
+                      <p className="text-xs sm:text-sm font-semibold">
+                        • Adjunta tu <strong>imagen</strong> para el palo personalizado.
+                      </p>
+                    )}
+                    {confirmedOrder.deliveryType === 'domicilio' && (
+                      <p className="text-xs sm:text-sm font-semibold">
+                        • Comparte tu <strong>ubicación o dirección exacta</strong> para el envío a domicilio.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <pre className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs whitespace-pre-wrap font-sans text-slate-800">
+                  {buildOrderSummaryText(confirmedOrder)}
+                </pre>
+
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <a
+                    href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+                      buildOrderSummaryText(confirmedOrder)
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md transition"
+                  >
+                    <MessageCircle className="w-5 h-5" />
+                    Enviar Pedido por WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(buildOrderSummaryText(confirmedOrder))}
+                    className="py-3.5 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm flex items-center justify-center gap-2 transition"
+                  >
+                    {copiedSummary ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    {copiedSummary ? 'Copiado' : 'Copiar resumen'}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmedOrder(null);
+                    setActiveTab('catalogo');
+                  }}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800 underline"
+                >
+                  Hacer otro pedido
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmOrder} className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                <div className="lg:col-span-3 space-y-4">
+                  <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+                    <h2 className="text-lg font-extrabold text-slate-900">Tu Carrito</h2>
+                    {cart.length === 0 ? (
+                      <p className="text-sm text-slate-500 py-4">
+                        Tu carrito está vacío. Agrega un palo en existencia o uno personalizado.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        {cart.map((item) => (
+                          <div
+                            key={item.cartId}
+                            className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-bold text-sm text-slate-900 truncate">
+                                {item.name}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                ${item.price} MXN c/u
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => updateCartQuantity(item.cartId, -1)}
+                                className="w-7 h-7 rounded-lg bg-white border border-slate-300 flex items-center justify-center hover:bg-slate-100"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="text-sm font-bold w-5 text-center">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => updateCartQuantity(item.cartId, 1)}
+                                className="w-7 h-7 rounded-lg bg-white border border-slate-300 flex items-center justify-center hover:bg-slate-100"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeFromCart(item.cartId)}
+                                className="w-7 h-7 rounded-lg bg-red-50 text-red-600 border border-red-200 flex items-center justify-center hover:bg-red-100 ml-1"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+                    <h2 className="text-lg font-extrabold text-slate-900">Tus Datos y Entrega</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input
+                        type="text"
+                        required
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Tu nombre completo *"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                      />
+                      <input
+                        type="tel"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="Teléfono / WhatsApp (opcional)"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setDeliveryType('tienda')}
+                        className={`p-3 rounded-2xl border-2 text-left transition flex items-start gap-2.5 ${
+                          deliveryType === 'tienda'
+                            ? 'border-pink-600 bg-pink-50'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <Store className="w-5 h-5 text-pink-600 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-extrabold">Tienda SLP</p>
+                          <p className="text-xs text-slate-500">Sin costo extra ($0)</p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeliveryType('domicilio')}
+                        className={`p-3 rounded-2xl border-2 text-left transition flex items-start gap-2.5 ${
+                          deliveryType === 'domicilio'
+                            ? 'border-blue-600 bg-blue-50'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <Truck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-extrabold">Domicilio SLP</p>
+                          <p className="text-xs text-slate-500">+$100 MXN extra</p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeliveryType('republica')}
+                        className={`p-3 rounded-2xl border-2 text-left transition flex items-start gap-2.5 ${
+                          deliveryType === 'republica'
+                            ? 'border-emerald-600 bg-emerald-50'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <MapPin className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-extrabold">Interior República</p>
+                          <p className="text-xs text-slate-500">
+                            {stockItemsCount >= 5
+                              ? '¡GRATIS (5+ pzas)!'
+                              : '$180 MXN (5+ gratis)'}
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+
+                    {deliveryType === 'tienda' ? (
+                      <div className="space-y-2">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Selecciona la plaza / tienda más cercana
+                        </label>
+                        <select
+                          value={selectedStore}
+                          onChange={(e) => setSelectedStore(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                        >
+                          {SLP_STORES.map((s) => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                        {selectedStore === 'Otra plaza cercana' && (
+                          <input
+                            type="text"
+                            value={customStoreText}
+                            onChange={(e) => setCustomStoreText(e.target.value)}
+                            placeholder="Escribe cuál tienda o plaza"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                          />
+                        )}
+                      </div>
+                    ) : deliveryType === 'domicilio' ? (
+                      <div className="space-y-2">
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-400 text-red-700 text-xs font-bold">
+                          ¡No olvides enviar tu dirección o ubicación exacta por WhatsApp al 444 307 1580!
+                        </div>
+                        <input
+                          type="text"
+                          value={addressText}
+                          onChange={(e) => setAddressText(e.target.value)}
+                          placeholder="Colonia o referencia (opcional)"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                        />
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {hasCustomInCart ? (
+                          <div className="p-3 rounded-xl bg-red-50 border-2 border-red-500 text-red-800 text-xs font-bold flex items-start gap-2">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                            <span>
+                              El envío al interior de la República <strong>solo aplica para palos normales (en existencia)</strong>, ya que el envío de un personalizado resulta muy costoso. Quita el palo personalizado de tu carrito para continuar con envío foráneo.
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs space-y-1">
+                            <p className="font-extrabold">
+                              {isFreeShippingWholesale
+                                ? '🎉 ¡Felicidades! Por ser compra de mayoreo (5+ piezas) tu envío es GRATIS.'
+                                : `Envío por paquetería: $180 MXN. ¡Te faltan ${Math.max(
+                                    0,
+                                    5 - stockItemsCount
+                                  )} pieza(s) para envío GRATIS!`}
+                            </p>
+                            <p>
+                              También puedes adquirir nuestros modelos en existencia a través de <strong>Amazon</strong>.
+                            </p>
+                          </div>
+                        )}
+                        <input
+                          type="text"
+                          value={addressText}
+                          onChange={(e) => setAddressText(e.target.value)}
+                          placeholder="Ciudad, Estado, Colonia y C.P."
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                        />
+                      </div>
+                    )}
+
+                    {deliveryType !== 'republica' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Día de entrega *
+                          </label>
+                          <select
+                            value={selectedDay}
+                            onChange={(e) => {
+                              setSelectedDay(e.target.value);
+                              setSelectedSlot('');
+                            }}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                          >
+                            {availableDays.map((d) => (
+                              <option key={d} value={d}>{d}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Hora disponible *
+                          </label>
+                          <select
+                            required
+                            value={selectedSlot}
+                            onChange={(e) => setSelectedSlot(e.target.value)}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                          >
+                            <option value="">Selecciona una hora</option>
+                            {[...activeDaySlots.morning, ...activeDaySlots.afternoon].map((slot) => (
+                              <option key={slot} value={slot}>{formatHourLabel(slot)}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-2">
+                  <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4 sticky top-28">
+                    <h3 className="text-lg font-extrabold text-slate-900">Resumen del Pedido</h3>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600">Subtotal</span>
+                        <span className="font-bold">${subtotal} MXN</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600">Entrega</span>
+                        <span className="font-bold">
+                          {isFreeShippingWholesale ? (
+                            <span className="text-emerald-600">GRATIS</span>
+                          ) : (
+                            `$${deliveryFee} MXN`
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex justify-between pt-2 border-t border-slate-200 text-lg font-extrabold">
+                        <span>Total</span>
+                        <span className="text-emerald-600">${grandTotal} MXN</span>
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={
+                        isSubmittingOrder ||
+                        cart.length === 0 ||
+                        (deliveryType === 'republica' && hasCustomInCart)
+                      }
+                      className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      {isSubmittingOrder ? 'Guardando...' : 'Confirmar y continuar a WhatsApp'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'admin' && (
+          <div className="max-w-4xl mx-auto space-y-6">
+            {!isAdminUnlocked ? (
+              <form
+                onSubmit={handleUnlockAdmin}
+                className="bg-white rounded-3xl border border-slate-200 shadow-sm p-8 max-w-sm mx-auto text-center space-y-4"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto">
+                  <Shield className="w-6 h-6" />
+                </div>
+                <h2 className="text-xl font-extrabold text-slate-900">Modo Administrador</h2>
+                <p className="text-xs text-slate-500">
+                  Ingresa tu PIN para editar existencias, fotos reales y horarios. (PIN inicial: 1234)
+                </p>
+                <input
+                  type="password"
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value)}
+                  placeholder="PIN"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-center font-bold tracking-widest"
+                />
+                {pinError && <p className="text-xs font-bold text-red-600">{pinError}</p>}
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800"
+                >
+                  Entrar
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-6">
+                <div className="flex items-center justify-between bg-white rounded-2xl border border-slate-200 p-4">
+                  <div className="flex items-center gap-2 font-extrabold text-slate-900">
+                    <Shield className="w-5 h-5 text-emerald-600" />
+                    Panel de Administrador Activo
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsAdminUnlocked(false)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold flex items-center gap-1"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Salir
+                  </button>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+                  <h3 className="font-extrabold text-base text-slate-900">
+                    1. Existencias y fotos reales
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {STOCK_MODELS.map((model) => {
+                      const qty = Number(inventory[model.id] ?? 0);
+                      return (
+                        <div
+                          key={model.id}
+                          className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div>
+                              <p className="font-bold text-sm text-slate-900">
+                                {model.name}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {qty === 0 ? 'Agotado' : `${qty} en stock`}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateStock(model.id, qty - 1)}
+                                className="w-8 h-8 rounded-lg bg-white border border-slate-300 flex items-center justify-center hover:bg-slate-100"
+                              >
+                                <Minus className="w-4 h-4" />
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                value={qty}
+                                onChange={(e) => handleUpdateStock(model.id, e.target.value)}
+                                className="w-14 text-center py-1 rounded-lg border border-slate-300 text-sm font-bold bg-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateStock(model.id, qty + 1)}
+                                className="w-8 h-8 rounded-lg bg-white border border-slate-300 flex items-center justify-center hover:bg-slate-100"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer">
+                            <Upload className="w-3.5 h-3.5" />
+                            {productImages[model.id] ? 'Cambiar foto real' : 'Subir foto real'}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handleUploadProductPhoto(model.id, e)}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-sm text-slate-900">
+                        Foto de muestra — Palo Personalizado
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Se mostrará debajo del simulador como referencia real.
+                      </p>
+                    </div>
+                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      {customSampleImage ? 'Cambiar muestra real' : 'Subir muestra real'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleUploadCustomSample}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-extrabold text-base text-slate-900">
+                      2. Calendario semanal
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={handleResetWeeklySchedule}
+                      className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-800 text-xs font-bold flex items-center gap-1 hover:bg-amber-200"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Reiniciar semana
+                    </button>
+                  </div>
+                  <div className="space-y-3">
+                    {DAYS_OF_WEEK.map((day) => {
+                      const dObj = schedule?.days?.[day] || { enabled: false, slots: {} };
+                      return (
+                        <div key={day} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                          <label className="flex items-center gap-2 font-bold text-sm cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(dObj.enabled)}
+                              onChange={() => handleToggleDay(day)}
+                              className="w-4 h-4 accent-pink-600"
+                            />
+                            {day}
+                          </label>
+                          {dObj.enabled && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {ALL_SLOTS.map((slot) => {
+                                const on = Boolean(dObj.slots?.[slot]);
+                                return (
+                                  <button
+                                    key={slot}
+                                    type="button"
+                                    onClick={() => handleToggleSlot(day, slot)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                                      on
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                        : 'bg-white text-slate-400 border-slate-200 line-through'
+                                    }`}
+                                  >
+                                    {formatHourLabel(slot)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 space-y-4">
+                  <h3 className="font-extrabold text-base text-slate-900">
+                    3. Pedidos recientes
+                  </h3>
+                  {orders.length === 0 ? (
+                    <p className="text-sm text-slate-500">
+                      Aún no hay pedidos registrados.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {orders.map((order) => (
+                        <div
+                          key={order.id}
+                          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            order.status === 'cancelado'
+                              ? 'bg-slate-50 border-slate-200 opacity-65'
+                              : 'bg-white border-slate-200'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-extrabold text-sm text-slate-900">
+                                {order.customerName}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                                  order.status === 'cancelado'
+                                    ? 'bg-red-100 text-red-700'
+                                    : 'bg-emerald-100 text-emerald-700'
+                                }`}
+                              >
+                                {order.status || 'activo'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600">
+                              {(order.items || [])
+                                .map((i) => `${i.quantity}x ${i.name}`)
+                                .join(', ')}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {order.day} {order.slot ? formatHourLabel(order.slot) : ''} •{' '}
+                              {order.deliveryType === 'domicilio'
+                                ? 'Envío a domicilio SLP'
+                                : order.deliveryType === 'republica'
+                                ? 'Interior de la República'
+                                : order.store}{' '}
+                              • <strong>${order.total} MXN</strong>
+                            </p>
+                          </div>
+                          {order.status !== 'cancelado' && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCancelOrder(order)}
+                              className="px-3 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-bold hover:bg-red-100 shrink-0"
+                            >
+                              Cancelar y regresar stock
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <form
+                  onSubmit={handleChangePin}
+                  className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 flex flex-col sm:flex-row items-end gap-3"
+                >
+                  <div className="flex-1 w-full">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Cambiar PIN de Administrador
+                    </label>
+                    <input
+                      type="text"
+                      value={newPinInput}
+                      onChange={(e) => setNewPinInput(e.target.value)}
+                      placeholder="Nuevo PIN (mínimo 4 dígitos)"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800 shrink-0"
+                  >
+                    Guardar PIN
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      <footer className="border-t border-slate-200 bg-white mt-8">
+        <div className="max-w-6xl mx-auto px-4 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-3.5 h-3.5 text-pink-600" />
+            <span>San Luis Potosí, México • WhatsApp: 444 307 1580</span>
+          </div>
+          <button
+            onClick={() => setActiveTab('admin')}
+            className="text-slate-400 hover:text-slate-700 font-semibold flex items-center gap-1 transition"
+          >
+            <Lock className="w-3 h-3" />
+            Modo Administrador
+          </button>
+        </div>
+      </footer>
+
+      <a
+        href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+          'Hola! Tengo una duda sobre los palos de piñata.'
+        )}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="fixed bottom-5 right-5 z-40 flex items-center gap-2 px-4 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-xl transition hover:scale-105"
+      >
+        <MessageCircle className="w-5 h-5" />
+        <span>¿Dudas? Escríbenos</span>
+      </a>
+    </div>
+  );
+}
