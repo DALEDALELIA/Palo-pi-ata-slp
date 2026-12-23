@@ -881,8 +881,41 @@ export default function App() {
         createdAt: new Date().toISOString(),
       };
 
+      // Se guarda en borrador local; se registra en Firebase hasta que el cliente toque "Enviar Pedido por WhatsApp"
+      const draftOrder = {
+        id: `draft-${Date.now()}`,
+        ...orderPayload,
+        _isSaved: false,
+      };
+      setConfirmedOrder(draftOrder);
+      showToast('Revisa tu resumen y toca "Enviar Pedido por WhatsApp" para confirmar.');
+    } catch (err) {
+      console.error('Error al preparar pedido:', err);
+      showToast('Ocurrió un error al preparar el pedido. Intenta de nuevo.', 'error');
+    } finally {
+      setIsSubmittingOrder(false);
+    }
+  };
+
+  const handleSendOrderViaWhatsApp = async () => {
+    if (!confirmedOrder) return;
+    if (confirmedOrder._isSaved) {
+      window.open(
+        `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+          buildOrderSummaryText(confirmedOrder)
+        )}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+      return;
+    }
+
+    setIsSubmittingOrder(true);
+    try {
+      const { id: _ignoreId, _isSaved: _ignoreSaved, ...orderPayload } = confirmedOrder;
+
       let orderId = null;
-      if (db && user.uid !== 'local-user') {
+      if (db && user?.uid !== 'local-user') {
         const ordersColRef = collection(db, 'artifacts', appId, 'public', 'data', 'orders');
         const docRef = await addDoc(ordersColRef, orderPayload);
         orderId = docRef.id;
@@ -890,18 +923,22 @@ export default function App() {
 
       const nextInventory = { ...inventory };
       let stockChanged = false;
-      cart.forEach((item) => {
-        if (item.type === 'stock') {
+      (orderPayload.items || []).forEach((item) => {
+        if (item.type === 'stock' && item.modelId) {
           const current = Number(nextInventory[item.modelId] ?? 0);
           nextInventory[item.modelId] = Math.max(0, current - item.quantity);
           stockChanged = true;
         }
       });
 
-      const createdOrder = { id: orderId || `local-${Date.now()}`, ...orderPayload };
+      const savedOrder = {
+        id: orderId || `local-${Date.now()}`,
+        ...orderPayload,
+        _isSaved: true,
+      };
 
-      if (!db || user.uid === 'local-user') {
-        const nextOrders = [createdOrder, ...orders];
+      if (!db || user?.uid === 'local-user') {
+        const nextOrders = [savedOrder, ...orders];
         setOrders(nextOrders);
         writeLocal(STORAGE_KEYS.orders, nextOrders);
         if (stockChanged) {
@@ -913,15 +950,29 @@ export default function App() {
         await setDoc(inventoryRef, nextInventory);
       }
 
-      setConfirmedOrder(createdOrder);
+      setConfirmedOrder(savedOrder);
       setCart([]);
-      showToast('¡Pedido registrado! Ahora envíalo por WhatsApp.');
+      showToast('¡Pedido guardado y listo en WhatsApp!');
+
+      window.open(
+        `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
+          buildOrderSummaryText(savedOrder)
+        )}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
     } catch (err) {
-      console.error('Error al registrar pedido:', err);
-      showToast('Ocurrió un error al registrar el pedido. Intenta de nuevo.', 'error');
+      console.error('Error al guardar pedido:', err);
+      showToast('Ocurrió un error al guardar el pedido. Intenta de nuevo.', 'error');
     } finally {
       setIsSubmittingOrder(false);
     }
+  };
+
+  const handleDiscardDraftOrder = () => {
+    setConfirmedOrder(null);
+    setCart([]);
+    showToast('Pedido borrado. No se guardó en el sistema.');
   };
 
   const handleUnlockAdmin = (e) => {
@@ -1891,17 +1942,17 @@ export default function App() {
                 </pre>
 
                 <div className="flex flex-col sm:flex-row gap-3">
-                  <a
-                    href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
-                      buildOrderSummaryText(confirmedOrder)
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md transition"
+                  <button
+                    type="button"
+                    disabled={isSubmittingOrder}
+                    onClick={handleSendOrderViaWhatsApp}
+                    className="flex-1 py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md transition"
                   >
                     <MessageCircle className="w-5 h-5" />
-                    Enviar Pedido por WhatsApp
-                  </a>
+                    {isSubmittingOrder
+                      ? 'Guardando y abriendo...'
+                      : 'Enviar Pedido por WhatsApp'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => copyToClipboard(buildOrderSummaryText(confirmedOrder))}
@@ -1912,16 +1963,28 @@ export default function App() {
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmedOrder(null);
-                    setActiveTab('catalogo');
-                  }}
-                  className="text-xs font-bold text-slate-500 hover:text-slate-800 underline"
-                >
-                  Hacer otro pedido
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmedOrder(null);
+                      setActiveTab('catalogo');
+                    }}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 underline"
+                  >
+                    Hacer otro pedido
+                  </button>
+                  {!confirmedOrder._isSaved && (
+                    <button
+                      type="button"
+                      onClick={handleDiscardDraftOrder}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-xs font-bold transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Borrar pedido
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <form onSubmit={handleConfirmOrder} className="grid grid-cols-1 lg:grid-cols-5 gap-6">
