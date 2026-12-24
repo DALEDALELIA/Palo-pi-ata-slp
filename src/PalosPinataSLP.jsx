@@ -66,7 +66,6 @@ const STORAGE_KEYS = {
   productImages: `palos_pinata_images_${appId}`,
   productImages2: `palos_pinata_images2_${appId}`,
   customSampleImage: `palos_pinata_custom_sample_${appId}`,
-  customSampleVideoUrl: `palos_pinata_custom_video_${appId}`,
   visibleCustomVideos: `palos_pinata_visible_custom_videos_${appId}`,
   visitCount: `palos_pinata_visits_${appId}`,
 };
@@ -86,21 +85,6 @@ const writeLocal = (key, value) => {
   } catch (e) {
     console.warn('No se pudo guardar en localStorage:', e);
   }
-};
-
-// Detecta si un link es de YouTube / YouTube Shorts y devuelve la URL embed
-const getYouTubeEmbedUrl = (url) => {
-  if (!url) return null;
-  const trimmed = url.trim();
-  const shortMatch = trimmed.match(/youtu\.be\/([a-zA-Z0-9_-]{6,})/);
-  if (shortMatch) return `https://www.youtube.com/embed/${shortMatch[1]}?rel=0&playsinline=1`;
-  const watchMatch = trimmed.match(/[?&]v=([a-zA-Z0-9_-]{6,})/);
-  if (watchMatch) return `https://www.youtube.com/embed/${watchMatch[1]}?rel=0&playsinline=1`;
-  const shortsMatch = trimmed.match(/youtube\.com\/shorts\/([a-zA-Z0-9_-]{6,})/);
-  if (shortsMatch) return `https://www.youtube.com/embed/${shortsMatch[1]}?rel=0&playsinline=1`;
-  const embedMatch = trimmed.match(/youtube\.com\/embed\/([a-zA-Z0-9_-]{6,})/);
-  if (embedMatch) return `https://www.youtube.com/embed/${embedMatch[1]}?rel=0&playsinline=1`;
-  return null;
 };
 
 // Comprime una imagen a base64 ligero para poder guardarla en Firestore sin exceder el límite de 1MB
@@ -369,8 +353,6 @@ export default function App() {
   const [productImages, setProductImages] = useState({});
   const [productImages2, setProductImages2] = useState({});
   const [customSampleImage, setCustomSampleImage] = useState(null);
-  const [customSampleVideoUrl, setCustomSampleVideoUrl] = useState('');
-  const [videoUrlDraft, setVideoUrlDraft] = useState('');
   const [visibleCustomVideos, setVisibleCustomVideos] = useState([]);
   const [visitCount, setVisitCount] = useState(0);
   const [schedule, setSchedule] = useState(buildDefaultSchedule);
@@ -459,15 +441,12 @@ export default function App() {
         return acc;
       }, {});
       const localPrices = { ...DEFAULT_PRICES, ...readLocal(STORAGE_KEYS.prices, DEFAULT_PRICES) };
-      const localVideo = readLocal(STORAGE_KEYS.customSampleVideoUrl, '');
       setInventory(readLocal(STORAGE_KEYS.inventory, defaultInv));
       setPrices(localPrices);
       setPriceDraft(localPrices);
       setProductImages(readLocal(STORAGE_KEYS.productImages, {}));
       setProductImages2(readLocal(STORAGE_KEYS.productImages2, {}));
       setCustomSampleImage(readLocal(STORAGE_KEYS.customSampleImage, null));
-      setCustomSampleVideoUrl(localVideo);
-      setVideoUrlDraft(localVideo);
       setVisibleCustomVideos(readLocal(STORAGE_KEYS.visibleCustomVideos, []));
       setSchedule(readLocal(STORAGE_KEYS.schedule, buildDefaultSchedule()));
       setAdminPin(readLocal(STORAGE_KEYS.pin, DEFAULT_ADMIN_PIN));
@@ -553,10 +532,6 @@ export default function App() {
             const merged = { ...DEFAULT_PRICES, ...data.prices };
             setPrices(merged);
             setPriceDraft(merged);
-          }
-          if (data.customSampleVideoUrl !== undefined) {
-            setCustomSampleVideoUrl(data.customSampleVideoUrl || '');
-            setVideoUrlDraft(data.customSampleVideoUrl || '');
           }
           if (Array.isArray(data.visibleCustomVideos)) {
             setVisibleCustomVideos(data.visibleCustomVideos);
@@ -1101,25 +1076,6 @@ export default function App() {
     }
   };
 
-  const handleSaveCustomVideoUrl = async (e) => {
-    e.preventDefault();
-    const cleanedUrl = videoUrlDraft.trim();
-    try {
-      setCustomSampleVideoUrl(cleanedUrl);
-      writeLocal(STORAGE_KEYS.customSampleVideoUrl, cleanedUrl);
-      if (db && user?.uid !== 'local-user') {
-        const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
-        await setDoc(settingsRef, { customSampleVideoUrl: cleanedUrl }, { merge: true });
-      }
-      showToast(
-        cleanedUrl ? '¡Video de muestra guardado!' : 'Video quitado. Se mostrará la foto.'
-      );
-    } catch (err) {
-      console.error(err);
-      showToast('Error al guardar el video.', 'error');
-    }
-  };
-
   const handleUploadProductPhoto = (modelId, e) => {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) {
@@ -1167,6 +1123,31 @@ export default function App() {
       } catch (err) {
         console.error(err);
         showToast('Error al guardar foto 2.', 'error');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadCustomSample = (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('Selecciona una imagen válida.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const compressed = await compressImage(event.target.result);
+        setCustomSampleImage(compressed);
+        writeLocal(STORAGE_KEYS.customSampleImage, compressed);
+        if (db && user?.uid !== 'local-user') {
+          const imagesRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'images');
+          await setDoc(imagesRef, { customSampleImage: compressed }, { merge: true });
+        }
+        showToast('Foto de muestra de personalizado guardada.');
+      } catch (err) {
+        console.error(err);
+        showToast('Error al guardar foto de muestra.', 'error');
       }
     };
     reader.readAsDataURL(file);
@@ -1356,7 +1337,6 @@ export default function App() {
     setTimeout(() => setCopiedSummary(false), 2500);
   };
 
-  const ytEmbedUrl = getYouTubeEmbedUrl(customSampleVideoUrl);
   const activeCustomVideos = useMemo(
     () => CUSTOM_VIDEOS.filter((v) => visibleCustomVideos.includes(v.id)),
     [visibleCustomVideos]
@@ -1963,12 +1943,18 @@ export default function App() {
             </div>
 
             {/* EJEMPLOS AL FINAL (SOLO SE MUESTRAN SI TÚ LOS ACTIVAS EN ADMIN) */}
-            {(activeCustomVideos.length > 0 || customSampleVideoUrl || customSampleImage) && (
+            {(activeCustomVideos.length > 0 || customSampleImage) && (
               <div className="pt-6 border-t border-slate-200 space-y-4">
                 <h3 className="text-lg font-extrabold text-slate-900 text-center">
                   Ejemplos de personalizados terminados
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <div
+                  className={`grid grid-cols-1 ${
+                    activeCustomVideos.length > 0 && customSampleImage
+                      ? 'md:grid-cols-2'
+                      : 'max-w-md mx-auto'
+                  } gap-4 items-start`}
+                >
                   {activeCustomVideos.length > 0 && (
                     <div className="w-full p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-3">
                       <span className="text-[11px] font-bold uppercase text-slate-500">
@@ -2009,46 +1995,22 @@ export default function App() {
                     </div>
                   )}
 
-                  {(customSampleVideoUrl || customSampleImage) && (
+                  {customSampleImage && (
                     <div className="w-full p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
                       <span className="text-[11px] font-bold uppercase text-slate-500">
-                        {customSampleVideoUrl
-                          ? 'Video de producto real terminado'
-                          : 'Ejemplo de producto real terminado (toca para ampliar)'}
+                        Ejemplo de producto real terminado (toca para ampliar)
                       </span>
-
-                      {ytEmbedUrl ? (
-                        <div className="w-full max-w-[260px] mx-auto aspect-[9/16] rounded-xl overflow-hidden shadow-md bg-black">
-                          <iframe
-                            src={ytEmbedUrl}
-                            title="Video de muestra Palo Personalizado"
-                            className="w-full h-full border-0"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                            allowFullScreen
-                          />
-                        </div>
-                      ) : customSampleVideoUrl ? (
-                        <video
-                          src={customSampleVideoUrl}
-                          preload="none"
-                          loop
-                          playsInline
-                          controls
-                          className="w-full max-w-[260px] max-h-96 mx-auto rounded-xl shadow-md bg-slate-900 object-contain"
-                        />
-                      ) : (
-                        <img
-                          src={customSampleImage}
-                          alt="Ejemplo real de palo personalizado"
-                          onClick={() =>
-                            setLightboxImage({
-                              src: customSampleImage,
-                              alt: 'Ejemplo real de palo personalizado',
-                            })
-                          }
-                          className="h-56 mx-auto object-contain rounded-xl cursor-zoom-in transition hover:scale-[1.03]"
-                        />
-                      )}
+                      <img
+                        src={customSampleImage}
+                        alt="Ejemplo real de palo personalizado"
+                        onClick={() =>
+                          setLightboxImage({
+                            src: customSampleImage,
+                            alt: 'Ejemplo real de palo personalizado',
+                          })
+                        }
+                        className="h-56 mx-auto object-contain rounded-xl cursor-zoom-in transition hover:scale-[1.03]"
+                      />
                     </div>
                   )}
                 </div>
@@ -2523,7 +2485,7 @@ export default function App() {
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
                   <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
                     <Video className="w-4 h-4 text-blue-600" />
-                    Videos visibles en pestaña Personalizado
+                    Videos y foto de muestra en Personalizado
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     {CUSTOM_VIDEOS.map((vid) => {
@@ -2545,70 +2507,26 @@ export default function App() {
                       );
                     })}
                   </div>
-                  <form onSubmit={handleSaveCustomVideoUrl} className="flex flex-col sm:flex-row gap-2 pt-2">
-                    <input
-                      type="text"
-                      value={videoUrlDraft}
-                      onChange={(e) => setVideoUrlDraft(e.target.value)}
-                      placeholder="Link de YouTube / Shorts o .mp4 opcional"
-                      className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700"
-                    >
-                      Guardar link
-                    </button>
-                  </form>
-                  {customSampleImage && (
-                    <button
-                      type="button"
-                      onClick={handleRemoveCustomSample}
-                      className="text-xs font-bold text-red-600 hover:underline flex items-center gap-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Quitar foto de muestra actual
-                    </button>
-                  )}
-                </div>
-
-                {/* Inventario */}
-                <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
-                  <h3 className="font-extrabold text-base text-slate-900">Inventario en Existencia</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {STOCK_MODELS.map((m) => (
-                      <div key={m.id} className="p-3 rounded-2xl border border-slate-200 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-xs text-slate-900">{m.name}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            value={inventory[m.id] ?? 0}
-                            onChange={(e) => handleUpdateStock(m.id, e.target.value)}
-                            className="w-16 px-2 py-1 rounded-lg border border-slate-300 text-xs text-center font-bold"
-                          />
-                        </div>
-                        <div className="flex gap-2">
-                          <label className="text-[11px] font-bold text-blue-600 cursor-pointer hover:underline">
-                            Subir Foto 1
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => handleUploadProductPhoto(m.id, e)}
-                            />
-                          </label>
-                          <label className="text-[11px] font-bold text-blue-600 cursor-pointer hover:underline">
-                            Subir Foto 2
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => handleUploadProductPhoto2(m.id, e)}
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-3 pt-2">
+                    <label className="px-4 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold cursor-pointer hover:bg-blue-100 flex items-center gap-1.5">
+                      <Upload className="w-3.5 h-3.5" />
+                      {customSampleImage ? 'Cambiar foto de muestra' : 'Subir foto de muestra'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleUploadCustomSample}
+                      />
+                    </label>
+                    {customSampleImage && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveCustomSample}
+                        className="text-xs font-bold text-red-600 hover:underline flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Quitar foto de muestra
+                      </button>
+                    )}
                   </div>
                 </div>
 
