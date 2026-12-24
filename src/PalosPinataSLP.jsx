@@ -1191,6 +1191,21 @@ export default function App() {
     }
   };
 
+  const handleHideAllCustomVideos = async () => {
+    try {
+      setVisibleCustomVideos([]);
+      writeLocal(STORAGE_KEYS.visibleCustomVideos, []);
+      if (db && user?.uid !== 'local-user') {
+        const settingsRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
+        await setDoc(settingsRef, { visibleCustomVideos: [] }, { merge: true });
+      }
+      showToast('Todos los videos ocultos para los clientes.');
+    } catch (err) {
+      console.error(err);
+      showToast('Error al ocultar videos.', 'error');
+    }
+  };
+
   const handleToggleDay = async (day) => {
     const dayObj = schedule.days[day];
     const nextSchedule = {
@@ -1730,12 +1745,10 @@ export default function App() {
                           <img
                             src={customImage}
                             alt="Diseño personalizado"
-                            className="max-w-none pointer-events-none select-none"
+                            className="w-full h-full object-cover pointer-events-none select-none"
                             style={{
                               transform: `translate(${customOffsetX}px, ${customOffsetY}px) scale(${customZoom})`,
-                              width: '100%',
-                              height: '100%',
-                              objectFit: 'contain',
+                              transformOrigin: 'center center',
                             }}
                           />
                         ) : (
@@ -2483,10 +2496,22 @@ export default function App() {
 
                 {/* Videos visibles de personajes en Personalizado */}
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <Video className="w-4 h-4 text-blue-600" />
-                    Videos y foto de muestra en Personalizado
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                      <Video className="w-4 h-4 text-blue-600" />
+                      Videos y foto de muestra en Personalizado
+                    </h3>
+                    {visibleCustomVideos.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleHideAllCustomVideos}
+                        className="px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-bold hover:bg-red-100 flex items-center gap-1.5 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Ocultar todos los videos
+                      </button>
+                    )}
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     {CUSTOM_VIDEOS.map((vid) => {
                       const active = visibleCustomVideos.includes(vid.id);
