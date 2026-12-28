@@ -107,6 +107,7 @@ const compressImage = (dataUrl, maxWidth = 520, quality = 0.72) =>
 // --- CONSTANTES Y DATOS INICIALES ---
 const WHATSAPP_NUMBER = '524443071580';
 const DEFAULT_ADMIN_PIN = '1234';
+const AMAZON_URL = 'https://a.co/d/0c08oxBu';
 
 const DEFAULT_PRICES = {
   stock: 150,
@@ -1595,6 +1596,14 @@ export default function App() {
                 <p className="font-medium mt-1 text-red-700">
                   <strong>Envíos a todo México (solo modelos en existencia):</strong> ${prices.deliveryNational} MXN, o <strong>ENVÍO GRATIS a partir de 5 piezas</strong> (mayoreo). También disponibles en <strong>Amazon</strong>.
                 </p>
+                <a
+                  href={AMAZON_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 mt-2.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-900 font-extrabold text-xs shadow-sm transition"
+                >
+                  Adquiérelo en Amazon (envíos al interior de la República) →
+                </a>
               </div>
             </div>
 
@@ -2360,21 +2369,38 @@ export default function App() {
                   )}
 
                   {(deliveryType === 'domicilio' || deliveryType === 'republica') && (
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        {deliveryType === 'domicilio' ? 'Dirección o colonia en SLP' : 'Ciudad, Estado y C.P.'}
-                      </label>
-                      <input
-                        type="text"
-                        value={addressText}
-                        onChange={(e) => setAddressText(e.target.value)}
-                        placeholder={
-                          deliveryType === 'domicilio'
-                            ? 'Ej: Col. Valle Dorado, calle...'
-                            : 'Ej: Guadalajara, Jalisco, C.P. 44100'
-                        }
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                      />
+                    <div className="space-y-3">
+                      {deliveryType === 'republica' && stockItemsCount < 5 && (
+                        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-2">
+                          <p className="font-bold">
+                            ¿Llevas menos de 5 piezas? También puedes pedirlo directo en Amazon:
+                          </p>
+                          <a
+                            href={AMAZON_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-900 font-extrabold text-xs shadow-sm transition"
+                          >
+                            Adquiérelo en Amazon (envíos al interior de la República) →
+                          </a>
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          {deliveryType === 'domicilio' ? 'Dirección o colonia en SLP' : 'Ciudad, Estado y C.P.'}
+                        </label>
+                        <input
+                          type="text"
+                          value={addressText}
+                          onChange={(e) => setAddressText(e.target.value)}
+                          placeholder={
+                            deliveryType === 'domicilio'
+                              ? 'Ej: Col. Valle Dorado, calle...'
+                              : 'Ej: Guadalajara, Jalisco, C.P. 44100'
+                          }
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                        />
+                      </div>
                     </div>
                   )}
 
