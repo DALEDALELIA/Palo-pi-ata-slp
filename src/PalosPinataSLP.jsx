@@ -2632,6 +2632,54 @@ export default function App() {
                   </button>
                 </form>
 
+                {/* Inventario en Existencia */}
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
+                  <h3 className="font-extrabold text-base text-slate-900">
+                    Inventario en Existencia
+                  </h3>
+                  <div className="space-y-3">
+                    {STOCK_MODELS.map((model) => (
+                      <div
+                        key={model.id}
+                        className="p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1.5">
+                          <p className="font-bold text-sm text-slate-900">
+                            {model.name}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-blue-600">
+                            <label className="cursor-pointer hover:underline">
+                              Subir Foto 1
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => handleUploadProductPhoto(model.id, e)}
+                              />
+                            </label>
+                            <label className="cursor-pointer hover:underline">
+                              Subir Foto 2
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => handleUploadProductPhoto2(model.id, e)}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          value={inventory[model.id] ?? 0}
+                          onChange={(e) => handleUpdateStock(model.id, e.target.value)}
+                          className="w-20 px-3 py-1.5 rounded-xl border border-slate-300 text-center text-sm font-bold text-slate-900"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Pedidos */}
                 <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
                   <h3 className="font-extrabold text-base text-slate-900">Pedidos registrados ({orders.length})</h3>
